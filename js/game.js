@@ -38,7 +38,7 @@ function later(fn, ms) { timers.push(setTimeout(() => { if (nav.current() === 'g
 function every(fn, ms) { timers.push(setInterval(fn, ms)); }
 function clearTimers() { timers.forEach((x) => { clearTimeout(x); clearInterval(x); }); timers = []; }
 
-const VIEWS = { reveal, nightIntro, step, turn, news, pending, mayor, day, vote, direct, voteResult, over };
+const VIEWS = { reveal, nightIntro, step, turn, news, pending, mayor, day, power, vote, direct, voteResult, over };
 
 function render() {
   clearTimers();
@@ -77,6 +77,9 @@ function statusBadges(p) {
   if ((g.silenced || []).includes(p.id)) b.push('🤫 Silenced');
   if (p.idiotRevealed) b.push('🤪 Village Idiot, no vote');
   if (p.princeUsed) b.push('🤴 Prince');
+  if (p.mayorRevealed) b.push('🎖️ Mayor, 2 votes');
+  if (p.priestRevealed) b.push('✝️ Priest');
+  if (p.gunnerRevealed) b.push(`🔫 Gunner, ${p.bullets ?? 0} bullet${p.bullets === 1 ? '' : 's'} left`);
   return b;
 }
 
@@ -222,11 +225,25 @@ function step(s) {
 
   if (s.result) return [top, title, resultView(s.id, s.result), footer(button('Done, close my eyes', () => finishStep(s), 'primary'))];
 
+  // Private news for this role (a Tough Guy they attacked), shown once.
+  const holders = s.id === 'wolves' ? R.living(g).filter(R.isWolf) : R.holders(g, s.id);
+  const notes = holders.flatMap((p) => p.notes || []);
+  if (notes.length) {
+    return [top, title, h('div', { class: 'content' }, h('ul', { class: 'news' }, ...notes.map((n) => h('li', {}, noteText(n))))),
+      footer(button('Got it', () => { holders.forEach((p) => R.readNotes(g, p)); save(); render(); }, 'primary'))];
+  }
+
   if (['lovers', 'masons', 'minion', 'newwolves'].includes(s.id)) {
     const info = R.stepInfo(g, s.id);
     return [top, title, h('div', { class: 'content' }, h('p', { class: 'prompt' }, txt.prompt), infoList(info.players)),
       footer(button('Done, close my eyes', () => act(s, {}), 'primary'))];
   }
+  if (s.id === 'copied') {
+    const info = R.stepInfo(g, 'copied');
+    return [top, title, h('div', { class: 'content' }, h('p', { class: 'prompt' }, txt.prompt), infoList(info.players, true)),
+      footer(button('Done, close my eyes', () => act(s, {}), 'primary'))];
+  }
+  if (s.id === 'littlegirl') return [top, title, ...peekView((pl) => act(s, pl))];
   if (s.id === 'witch') return [top, title, ...witchView(R.stepInfo(g, 'witch'), (pl) => act(s, pl), 'Done, close my eyes')];
   return [top, title, ...actionView(s.id, (pl) => act(s, pl), 'Done, close my eyes')];
 }
@@ -261,8 +278,13 @@ function actionView(id, submit, emptyLabel = 'Continue', actor = null) {
         'Works once per game. If the victim is protected, nothing happens.'));
     }
   }
-  const last = actor ? actor.lastProtect : g.lastProtect;
-  if (id === 'doctor' && last != null && R.player(g, last).alive) extra.push(h('p', { class: 'hint' }, `Last night you protected ${name(last)}, so you can't pick them again.`));
+  if (tg.sick) {
+    return [h('div', { class: 'content' }, h('p', { class: 'prompt' }, '🤢 You ate the Leper last night and feel sick. No killing tonight.')),
+      footer(button(emptyLabel, () => submit({ targets: [] }), 'primary'))];
+  }
+  const doctorSelfUsed = actor ? actor.selfUsed : R.holders(g, 'doctor').some((d) => d.selfUsed);
+  if (id === 'doctor') extra.push(h('p', { class: 'hint' }, doctorSelfUsed ? 'You have already protected yourself once, so you can\'t pick yourself again.' : 'You can protect yourself, but only once per game.'));
+  if (id === 'harlot') extra.push(h('p', { class: 'hint' }, 'If the player you visit is a werewolf or the Serial Killer, or is killed tonight, you die.'));
   if (id === 'fox') extra.push(h('p', { class: 'hint' }, 'You check the player you pick and the living players on either side of them.'));
 
   if (!tg.options.length || tg.count === 0) {
@@ -300,11 +322,12 @@ function witchView(info, submit, doneLabel = 'Done') {
     parts.push(h('p', { class: 'hint' }, 'Tap a name to save them. Tap again to cancel.'));
   } else if (!info.canHeal) parts.push(h('p', { class: 'hint' }, 'Your healing potion is used up.'));
 
-  if (info.canPoison) {
+  if (info.firstNight) parts.push(h('p', { class: 'hint' }, 'The poison potion can\'t be used on the first night.'));
+  else if (info.canPoison) {
     parts.push(h('h3', {}, '☠️ Poison potion'));
     parts.push(playerPicker({ options: info.poisonOptions, count: 1, onChange: (c) => { poison = c[0] ?? null; } }));
     parts.push(h('p', { class: 'hint' }, 'Tap a name to poison them. Leave empty to keep the potion.'));
-  } else parts.push(h('p', { class: 'hint' }, 'Your poison potion is used up.'));
+  } else if (!info.firstNight) parts.push(h('p', { class: 'hint' }, 'Your poison potion is used up.'));
 
   return [h('div', { class: 'content' }, ...parts),
     footer(button('Skip', () => submit({ heal: null, poison: null })), button(doneLabel, () => submit({ heal, poison }), 'primary'))];
@@ -325,9 +348,31 @@ function resultView(id, r) {
     text = r.wolf ? `There is a werewolf among ${names(r.checked)}.` : `No werewolf among ${names(r.checked)}. You have lost your power.`;
   }
   if (id === 'sorceress') { good = !r.seer; text = `${name(r.target)} ${r.seer ? 'is the Seer' : 'is not the Seer'}.`; }
+  if (id === 'auraseer') {
+    good = r.aura !== 'evil';
+    text = { good: `${name(r.target)} has a good aura (village team).`, evil: `${name(r.target)} has an evil aura (wolf team).`, unknown: `${name(r.target)}'s aura is unknown (plays alone).` }[r.aura];
+  }
+  if (id === 'littlegirl') {
+    good = !r.caught;
+    text = r.saw != null ? `You saw a werewolf: ${name(r.saw)}.` : r.caught ? 'The werewolves caught you peeking. You will not survive the night.' : 'It was too dark to see anything.';
+  }
   return h('div', { class: 'center-stage' }, h('div', { class: `result ${good ? 'good' : 'bad'}` }, text));
 }
 
+
+function noteText(n) {
+  if (n.kind === 'toughSaw') {
+    const role = ROLES[n.role];
+    return `${name(n.id)} attacked you. They are ${role.max === 1 ? 'the' : 'a'} ${role.name}. You survived, but your wounds will kill you at the end of the day.`;
+  }
+  if (n.kind === 'toughMet') return `${name(n.id)} is the Tough Guy. They survived your attack, but their wounds will kill them at the end of the day.`;
+  return '';
+}
+
+function peekView(submit) {
+  return [h('div', { class: 'content' }, h('p', { class: 'prompt' }, STEP_TEXT.littlegirl.prompt)),
+    footer(button('Keep my eyes shut', () => submit({ peek: false })), button('Peek', () => submit({ peek: true }), 'primary'))];
+}
 
 // ---------- pass-the-phone night ----------
 // Each living player takes the phone in turn, sees their role and acts right away.
@@ -389,6 +434,8 @@ function turnSubmit(s, p, id, payload = {}) {
   let res = null;
   if (id === 'wolfvote') R.applyWolfVote(g, p.id, payload.targets || [], payload.convert);
   else if (id === 'turned') R.markTurned(g, p);
+  else if (id === 'notes') R.readNotes(g, p);
+  else if (id === 'copied') R.markCopied(g, p);
   else if (!['lovers', 'masons', 'minion', 'suspect', 'idle'].includes(id)) res = R.applyStep(g, id, payload, p);
   if (res) return setStage({ ...s, result: { ...res, id, target: payload.targets?.[0] } });
   save();
@@ -404,6 +451,16 @@ function turnStepView(s, p, id) {
   const info = R.turnInfo(g, p, id);
 
   switch (id) {
+    case 'notes':
+      return [h('div', { class: 'content' }, h('ul', { class: 'news' }, ...info.notes.map((n) => h('li', {}, noteText(n))))),
+        footer(button('Got it', () => submit(), 'primary'))];
+    case 'copied': {
+      const role = ROLES[info.role];
+      return infoStep(`🎭 ${info.from ? info.from.name : 'The player you copied'} has died. You are now ${role.max === 1 ? 'the' : 'a'} ${role.icon} ${role.name}, on their side.`,
+        h('p', { class: 'hint' }, role.desc), () => submit());
+    }
+    case 'littlegirl':
+      return peekView(submit);
     case 'turned':
       return infoStep('🐾 You were bitten in the night. You are now a werewolf and win with the wolves.', null, () => submit());
     case 'lovers':
@@ -438,6 +495,7 @@ function turnStepView(s, p, id) {
         extra.push(h('ul', { class: 'vote-list' }, ...info.votes.map((v) => h('li', {}, `${v.voter.name} voted for `, h('strong', {}, v.targets.map((x) => x.name).join(' and '))))));
       }
       extra.push(h('p', { class: 'hint' }, 'Every wolf votes on their turn. The most votes wins; a tie is settled at random.'));
+      if (info.sick) return infoStep('🤢 You ate the Leper last night and the pack feels sick. No killing tonight.', null, () => submit({ targets: [] }));
       if (info.revenge) extra.push(h('p', { class: 'warn' }, 'The Wolf Cub died. Tonight you kill two players.'));
       if (info.canConvert && tg.count === 1) {
         extra.push(toggle('Alpha Wolf: turn the victim into a werewolf instead', false, (v) => { convert = v; },
@@ -510,11 +568,11 @@ function pending(s) {
 
   if (!s.open) {
     return [
-      header('Last words'),
+      header(item.type === 'note' ? 'Private message' : 'Last words'),
       h('div', { class: 'center-stage' },
         h('p', { class: 'big-label' }, 'Pass the phone to'),
         h('p', { class: 'big-name' }, who),
-        h('p', { class: 'hint' }, 'Every player who dies takes the phone once, alone. Nobody else should look.')),
+        h('p', { class: 'hint' }, item.type === 'note' ? 'Something happened to you in the night. Read it alone.' : 'Every player who dies takes the phone once, alone. Nobody else should look.')),
       footer(button(`I am ${who}`, () => setStage({ ...s, open: true }), 'primary')),
     ];
   }
@@ -526,6 +584,24 @@ function pending(s) {
     if (g.news.length) setStage({ type: 'news', title: 'News', next: s.next });
     else continueFlow(s.next);
   };
+
+  if (item.type === 'junior') {
+    let chosen = null;
+    const confirm = button('Take them with me', () => done(chosen), 'danger');
+    confirm.disabled = true;
+    return [header(who, { menu: false, sub: 'You have died' }), h('div', { class: 'content' },
+      h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, ROLES.juniorwolf.icon)),
+      h('p', { class: 'prompt' }, 'You were the Junior Werewolf. Pick a player who is not a wolf to die with you.'),
+      playerPicker({ options: R.pendingTargets(g, item), count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } })),
+    footer(button('Nobody', () => done(null)), confirm)];
+  }
+
+  if (item.type === 'note') {
+    const p = R.player(g, item.id);
+    return [header(who, { menu: false, sub: 'Private message' }), h('div', { class: 'content' },
+      h('ul', { class: 'news' }, ...(p.notes || []).map((n) => h('li', {}, noteText(n))))),
+    footer(button('Got it', () => done(null), 'primary'))];
+  }
 
   if (item.type === 'hunter') {
     let chosen = null;
@@ -608,8 +684,58 @@ function day() {
       h('ul', { class: 'status-list' }, ...alive.map((p) => h('li', {},
         h('span', { class: 'name' }, p.name),
         statusBadges(p).length ? h('small', {}, statusBadges(p).join(' · ')) : null)))),
-    footer(button('Start the secret vote', () => { narrator.say(SAY.vote); setStage({ type: 'vote', i: 0, votes: {}, open: false }); }, 'primary')),
+    footer(
+      R.DAY_POWER_ROLES.some((r) => R.inDeck(g, r)) ? button('Use a day power', () => setStage({ type: 'power' })) : null,
+      button('Start the secret vote', () => { narrator.say(SAY.vote); setStage({ type: 'vote', i: 0, votes: {}, open: false }); }, 'primary')),
   ];
+}
+
+// Priest, Gunner and Mayor act in the open, during the day. The player picks their own name,
+// then sees what they can do.
+const POWER_TEXT = {
+  priest: { title: '✝️ Holy water', verb: 'Throw holy water', note: 'If they are a werewolf, they die and you are revealed. If not, you die.' },
+  gunner: { title: '🔫 Gun', verb: 'Shoot', note: 'Everyone will learn you are the Gunner.' },
+  mayor: { title: '🎖️ Mayor', verb: 'Reveal that I am the Mayor', note: 'From now on your vote counts twice.' },
+};
+
+function power(s) {
+  if (s.who == null) {
+    let chosen = null;
+    const ok = button('That is me', () => setStage({ type: 'power', who: chosen }), 'primary');
+    ok.disabled = true;
+    return [header('Day power'), h('div', { class: 'content' },
+      h('p', { class: 'prompt' }, 'Who wants to use a power?'),
+      h('p', { class: 'hint' }, 'Priest, Gunner and Mayor act during the day, in front of everyone.'),
+      playerPicker({ options: R.living(g), count: 1, onChange: (c) => { chosen = c[0] ?? null; ok.disabled = chosen == null; } })),
+    footer(button('Back', () => setStage({ type: 'day' })), ok)];
+  }
+  const p = R.player(g, s.who);
+  const powers = R.dayPowers(g, p);
+  const back = button('Back', () => setStage({ type: 'day' }));
+  if (!powers.length) {
+    return [header(p.name, { menu: false, sub: 'Day power' }), h('div', { class: 'center-stage' },
+      h('p', { class: 'big-label' }, 'You have no power to use now.')), footer(back)];
+  }
+  const use = (id, target) => {
+    if (!R.useDayPower(g, p, id, target)) return;
+    g.news.forEach((n) => narrator.say(newsText(n, g)));
+    setStage({ type: 'news', title: `Day ${g.day}`, next: 'day' });
+  };
+  const blocks = powers.map((pw) => {
+    const txt = POWER_TEXT[pw.id];
+    const head = h('h3', {}, txt.title, pw.id === 'gunner' ? ` (${pw.bullets} bullet${pw.bullets === 1 ? '' : 's'})` : '');
+    if (!pw.ready) {
+      const why = pw.id === 'gunner' && g.day > 1 ? 'You already shot today.' : 'Not on day 1.';
+      return h('div', {}, head, h('p', { class: 'hint' }, why));
+    }
+    if (pw.id === 'mayor') return h('div', {}, head, h('p', { class: 'hint' }, txt.note), button(txt.verb, () => use('mayor'), 'primary'));
+    let chosen = null;
+    const go = button(txt.verb, () => confirmBox(`${txt.verb} at ${name(chosen)}?`, txt.verb, () => use(pw.id, chosen)), 'danger');
+    go.disabled = true;
+    return h('div', {}, head, h('p', { class: 'hint' }, txt.note),
+      playerPicker({ options: R.dayPowerTargets(g, p), count: 1, onChange: (c) => { chosen = c[0] ?? null; go.disabled = chosen == null; } }), go);
+  });
+  return [header(p.name, { menu: false, sub: 'Day power' }), h('div', { class: 'content' }, ...blocks), footer(back)];
 }
 
 // Secret ballot: the phone goes round, each voter picks alone, then the phone hides it.
@@ -677,6 +803,7 @@ function voteResult(s) {
 
 function finishVote(out) {
   R.eliminate(g, out);
+  R.endDay(g);
   g.news.forEach((n) => narrator.say(newsText(n, g)));
   setStage({ type: 'news', title: `Day ${g.day}: the vote`, next: 'night' });
 }

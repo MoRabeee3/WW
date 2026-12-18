@@ -37,6 +37,7 @@ function checkState(g, where) {
   for (const id of g.silenced || []) assert.ok(ids.has(id), msg('silenced unknown player'));
   for (const p of g.players) {
     if (p.origRole) assert.ok(WOLF_ROLES.includes(p.role), msg('turned player is not a wolf'));
+    if (p.alive && p.role === 'doppelganger') assert.ok(p.copy == null || R.player(g, p.copy).alive, msg('doppelganger kept role after copy died'));
     assert.ok(ROLES[p.role], msg(`unknown role ${p.role}`));
   }
   if (g.winner) {
@@ -77,6 +78,14 @@ function passNight(g, rng) {
         R.applyStep(g, 'witch', { heal, poison }, p);
       } else if (step === 'turned') {
         R.markTurned(g, p);
+      } else if (step === 'notes') {
+        assert.ok(R.turnInfo(g, p, 'notes').notes.length);
+        R.readNotes(g, p);
+      } else if (step === 'copied') {
+        assert.notEqual(p.role, 'doppelganger');
+        R.markCopied(g, p);
+      } else if (step === 'littlegirl') {
+        R.applyStep(g, 'littlegirl', { peek: rng() < 0.6, roll: rng(), pick: rng() }, p);
       } else if (['lovers', 'masons', 'minion', 'suspect', 'idle'].includes(step)) {
         R.turnInfo(g, p, step);
       } else {
@@ -96,9 +105,13 @@ function calledNight(g, rng) {
   R.startNight(g);
   for (const step of g.nightSteps) {
     if (!R.isStepActive(g, step)) continue;
-    if (['lovers', 'masons', 'minion', 'newwolves'].includes(step)) {
+    const holders = step === 'wolves' ? R.living(g).filter(R.isWolf) : R.holders(g, step);
+    holders.forEach((p) => R.readNotes(g, p));
+    if (['lovers', 'masons', 'minion', 'newwolves', 'copied'].includes(step)) {
       R.stepInfo(g, step);
       R.applyStep(g, step, {});
+    } else if (step === 'littlegirl') {
+      R.applyStep(g, 'littlegirl', { peek: rng() < 0.6, roll: rng(), pick: rng() });
     } else if (step === 'witch') {
       const info = R.stepInfo(g, 'witch');
       const heal = info.canHeal && rng() < 0.4 ? info.victims[0]?.id ?? null : null;
@@ -125,6 +138,18 @@ function playGame(deck, style, seed) {
     resolveAllPending(g, rng);
     checkState(g, `${where} morning ${g.day}`);
     if (R.finishIfWon(g)) break;
+    // Day powers, used at random.
+    for (const p of R.living(g)) {
+      for (const pw of R.dayPowers(g, p)) {
+        if (!pw.ready || rng() < 0.5 || !p.alive) continue;
+        const opts = R.dayPowerTargets(g, p);
+        const used = R.useDayPower(g, p, pw.id, opts.length ? opts[Math.floor(rng() * opts.length)].id : null);
+        assert.ok(used || (pw.id !== 'mayor' && !opts.length), 'ready power failed');
+        checkState(g, `${where} power ${pw.id} day ${g.day}`);
+        resolveAllPending(g, rng);
+      }
+    }
+    if (R.finishIfWon(g)) break;
     const votes = {};
     for (const v of R.voters(g)) {
       assert.ok(v.alive && !(g.silenced || []).includes(v.id) && !v.idiotRevealed, 'bad voter');
@@ -132,6 +157,8 @@ function playGame(deck, style, seed) {
       votes[v.id] = opts.length && rng() < 0.9 ? opts[Math.floor(rng() * opts.length)].id : null;
     }
     R.eliminate(g, R.countVotes(g, votes).out);
+    R.endDay(g);
+    for (const p of R.living(g)) assert.ok(p.toughWound == null || p.toughWound > g.day, 'wounded Tough Guy outlived the day');
     checkState(g, `${where} vote ${g.day}`);
     resolveAllPending(g, rng);
     if (R.finishIfWon(g)) break;
@@ -160,7 +187,7 @@ test('every role, 1 to 4 copies, both night styles', () => {
       if (ROLES[id].counts && !ROLES[id].counts.includes(c)) continue;
       for (const style of ['pass', 'called']) {
         for (let seed = 1; seed <= 12; seed++) {
-          const extra = id === 'apprenticeseer' || id === 'lycan' || id === 'sorceress' ? [['seer', 1]] : [];
+          const extra = id === 'apprenticeseer' || id === 'sorceress' ? [['seer', 1]] : [];
           const deck = deckWith([[id, c], ...extra, ...(id === 'whitewolf' ? [['werewolf', 2]] : [])], 8 + (seed % 6));
           playGame(deck, style, seed * 131 + c * 7 + id.length);
           games++;
@@ -219,7 +246,7 @@ test('deal rules hold for repeated roles', () => {
     const pack = deck.filter((x) => PACK_ROLES.includes(x)).length;
     assert.ok(pack >= 1 && pack < Math.max(2, n / 3));
     if (count('mason')) assert.ok(count('mason') >= 2 && n >= 7);
-    if (!deck.includes('seer')) for (const id of ['apprenticeseer', 'lycan', 'sorceress']) assert.equal(count(id), 0);
+    if (!deck.includes('seer')) for (const id of ['apprenticeseer', 'sorceress']) assert.equal(count(id), 0);
   }
   // Repeats really happen.
   for (const k of ['seerx2', 'doctorx2', 'witchx2', 'hunterx2', 'bodyguardx2', 'wolfcubx2']) assert.ok(seen[k], `never saw ${k}`);

@@ -1,6 +1,6 @@
 // Offline support. Every file is cached on the first visit.
 // Bump VERSION whenever a file changes, so phones fetch the new copy.
-const VERSION = 'ww-v8';
+const VERSION = 'ww-v9';
 const FILES = [
   './',
   'index.html',

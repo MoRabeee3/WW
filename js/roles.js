@@ -23,7 +23,7 @@ export const ROLES = {
   },
   doctor: {
     name: 'Doctor', icon: '🩺', team: 'village', group: 'A', weight: 5, max: 4,
-    desc: 'Each night, pick one player to protect from being killed. You can protect yourself, but not the same player two nights in a row.',
+    desc: 'Each night, pick one player to protect from being killed. You can protect yourself only once per game.',
   },
 
   // Group B: classic
@@ -33,7 +33,7 @@ export const ROLES = {
   },
   witch: {
     name: 'Witch', icon: '🧪', team: 'village', group: 'B', weight: 4, max: 4,
-    desc: 'Each night, you see who the wolves attacked. You have one healing potion to save them and one poison potion to kill anyone. Each works once per game.',
+    desc: 'Each night, you see who the wolves attacked. You have one healing potion to save them and one poison potion to kill anyone. Each works once per game. The poison can\'t be used on the first night.',
   },
   cupid: {
     name: 'Cupid', icon: '💘', team: 'village', group: 'B', weight: -3, max: 1,
@@ -41,7 +41,7 @@ export const ROLES = {
   },
   bodyguard: {
     name: 'Bodyguard', icon: '🛡️', team: 'village', group: 'B', weight: 3, max: 4,
-    desc: 'Each night, guard one other player. If they are attacked, you die in their place.',
+    desc: 'Each night, guard one other player. If they are attacked, you take the hit instead. You are strong: you survive the first hit, but the second one kills you.',
   },
   mason: {
     name: 'Mason', icon: '🧱', team: 'village', group: 'B', weight: 2, max: 4, counts: [0, 2, 3, 4],
@@ -49,11 +49,11 @@ export const ROLES = {
   },
   lycan: {
     name: 'Lycan', icon: '🌕', team: 'village', group: 'B', weight: -1, max: 4,
-    desc: 'You are a Villager, but you have wolf blood. The Seer sees you as a Werewolf.',
+    desc: 'You are a Villager with wolf blood. If the werewolves attack you, you don\'t die: you become a werewolf and join the pack.',
   },
   littlegirl: {
     name: 'Little Girl', icon: '👧', team: 'village', group: 'B', weight: 2, max: 4,
-    desc: 'While the wolves are awake, you may peek. If they catch you, they can tell everyone. The phone does nothing for you; it is all at the table.',
+    desc: 'Each night, you may peek at the werewolves. You have a 20% chance to see one of them and a 5% chance they catch you and kill you. Otherwise it is too dark to see.',
   },
   villageidiot: {
     name: 'Village Idiot', icon: '🤪', team: 'village', group: 'B', weight: 2, max: 4,
@@ -72,7 +72,52 @@ export const ROLES = {
     desc: 'You hate your life. You win, alone, if the village votes you out.',
   },
 
+  mayorrole: {
+    name: 'Mayor', icon: '🎖️', team: 'village', group: 'B', weight: 2, max: 4,
+    desc: 'Once per game, during the day, you can reveal that you are the Mayor. From then on your vote counts twice.',
+  },
+  drunk: {
+    name: 'Drunk', icon: '🍺', team: 'village', group: 'B', weight: 0, max: 4,
+    desc: 'You are a Villager who can\'t talk during the day. You can still vote.',
+  },
+  leper: {
+    name: 'Leper', icon: '🤢', team: 'village', group: 'B', weight: 2, max: 4,
+    desc: 'If the werewolves kill you, they get sick and can\'t kill anyone the next night.',
+  },
+  madscientist: {
+    name: 'Mad Scientist', icon: '🧑‍🔬', team: 'village', group: 'B', weight: 1, max: 4,
+    desc: 'No power at night. When you die, your toxin kills the living players on either side of you.',
+  },
+
   // Group C: advanced village
+  auraseer: {
+    name: 'Aura Seer', icon: '✨', team: 'village', group: 'C', weight: 5, max: 4,
+    desc: 'Each night, pick one player and see their aura: good (village team), evil (wolf team) or unknown (plays alone).',
+  },
+  priest: {
+    name: 'Priest', icon: '✝️', team: 'village', group: 'C', weight: 3, max: 4,
+    desc: 'Once per game, during the day (not on day 1), throw holy water at a player. A werewolf dies and you are revealed as the Priest. If they are not a werewolf, you die instead.',
+  },
+  gunner: {
+    name: 'Gunner', icon: '🔫', team: 'village', group: 'C', weight: 3, max: 4,
+    desc: 'You have two bullets. During the day (not on day 1) you can shoot one player, at most once per day. Everyone learns you are the Gunner when you shoot.',
+  },
+  toughguy: {
+    name: 'Tough Guy', icon: '💪', team: 'village', group: 'C', weight: 3, max: 4,
+    desc: 'Each night, guard one player (you can pick yourself). If you or that player is attacked, nobody dies, and you and the attacker learn each other\'s roles. Your wounds kill you at the end of the next day.',
+  },
+  harlot: {
+    name: 'Harlot', icon: '💋', team: 'village', group: 'C', weight: 1, max: 4,
+    desc: 'Each night, spend the night at another player\'s house. If you are attacked at home, you are out and survive. If you visit a werewolf or the Serial Killer, or your host is killed, you die.',
+  },
+  wiseman: {
+    name: 'Wise Man', icon: '🧿', team: 'village', group: 'C', weight: 2, max: 4,
+    desc: 'You wear an amulet. The werewolves can\'t kill you. Other attacks still can.',
+  },
+  grandma: {
+    name: 'Grumpy Grandma', icon: '👵', team: 'village', group: 'C', weight: 1, max: 4,
+    desc: 'From the second night, each night pick one other player. They can\'t talk or vote the next day.',
+  },
   fox: {
     name: 'Fox', icon: '🦊', team: 'village', group: 'C', weight: 3, max: 4,
     desc: 'Each night, pick a player. You learn if that player or one of their two neighbors is a werewolf. The first time the answer is no, you lose your power.',
@@ -115,6 +160,14 @@ export const ROLES = {
     name: 'Sorceress', icon: '🧙‍♀️', team: 'wolves', group: 'D', weight: -3, max: 4,
     desc: 'You are on the wolf team, but you are not a wolf. Each night, pick a player to learn if they are the Seer.',
   },
+  juniorwolf: {
+    name: 'Junior Werewolf', icon: '🐕', team: 'wolves', group: 'D', weight: -7, max: 4,
+    desc: 'You are a werewolf. When you die, you choose one player who is not a wolf to die with you.',
+  },
+  lonewolf: {
+    name: 'Lone Wolf', icon: '🌑', team: 'wolves', group: 'D', weight: -5, max: 4,
+    desc: 'You are a werewolf and hunt with the pack, but you only win if you are the last werewolf alive when the wolves win.',
+  },
   whitewolf: {
     name: 'White Werewolf', icon: '🤍', team: 'solo', group: 'D', weight: -5, max: 1,
     desc: 'You hunt with the wolves, but you play alone. Every second night, you may also kill one wolf. You win only as the last player alive.',
@@ -123,11 +176,11 @@ export const ROLES = {
   // Group E: solo
   serialkiller: {
     name: 'Serial Killer', icon: '🔪', team: 'solo', group: 'E', weight: -8, max: 1,
-    desc: 'Each night, kill one player. The wolves cannot kill you. You win when only you and at most one other player are left.',
+    desc: 'Each night, kill one player. You win when only you and at most one other player are left.',
   },
   cultleader: {
     name: 'Cult Leader', icon: '🕯️', team: 'solo', group: 'E', weight: -2, max: 1,
-    desc: 'Each night, secretly recruit one player into your cult. They are not told. You win when every living player is in your cult.',
+    desc: 'Each night, secretly recruit one player into your cult. They are not told. You win when every living player is in your cult. If you die, every cult member dies with you.',
   },
   piper: {
     name: 'Piper', icon: '🎶', team: 'solo', group: 'E', weight: -4, max: 1,
@@ -137,6 +190,10 @@ export const ROLES = {
     name: 'Wild Child', icon: '🌿', team: 'village', group: 'E', weight: -1, max: 4,
     desc: 'On the first night, pick a role model. You are a Villager while they live. If your role model dies, you become a werewolf.',
   },
+  doppelganger: {
+    name: 'Doppelganger', icon: '🎭', team: 'village', group: 'E', weight: 1, max: 4,
+    desc: 'On the first night, pick a player. If they die, you take their role and their side.',
+  },
   angel: {
     name: 'Angel', icon: '😇', team: 'solo', group: 'E', weight: 1, max: 4,
     desc: 'You win, alone, if you die on the first night or are voted out on the first day. After that, you become a plain Villager.',
@@ -144,10 +201,10 @@ export const ROLES = {
 };
 
 // Roles that are actual wolves: they wake with the pack and count as wolves.
-export const WOLF_ROLES = ['werewolf', 'wolfcub', 'bigbadwolf', 'alphawolf', 'whitewolf'];
+export const WOLF_ROLES = ['werewolf', 'wolfcub', 'bigbadwolf', 'alphawolf', 'juniorwolf', 'lonewolf', 'whitewolf'];
 
 // A game needs at least one of these.
-export const PACK_ROLES = ['werewolf', 'wolfcub', 'bigbadwolf', 'alphawolf'];
+export const PACK_ROLES = ['werewolf', 'wolfcub', 'bigbadwolf', 'alphawolf', 'juniorwolf', 'lonewolf'];
 
 export const GROUPS = [
   { id: 'A', name: 'Core' },
@@ -220,10 +277,10 @@ export function validateSetup(roleCounts, playerCount) {
 // fair mix from the pool and tells nobody. Rules of the deal (DEAL_RULES says the same in
 // plain words for the setup screen):
 //  - Wolves: about one per four players, give or take one, and always fewer than a third.
-//  - Every special role appears at most once. Only Werewolf, Villager and Mason repeat.
-//  - Masons come as a pair (or three in big games), from 7 players up.
-//  - Roles that need another role only come with it: Apprentice Seer, Lycan and Sorceress
-//    need a Seer; the White Werewolf needs at least two other wolves.
+//  - Roles repeat, up to a cap by table size (copyCap). ONLY_ONE roles appear once at most.
+//  - Masons come in groups of 2 to 4, from 7 players up.
+//  - Roles that need another role only come with it: Apprentice Seer and Sorceress need a
+//    Seer; the White Werewolf needs at least two other wolves.
 //  - Limits: one lone killer (Serial Killer or White Werewolf), one wolf helper (Minion or
 //    Sorceress, two from 12 players), and a few solo roles in total.
 //  - Cupid from 6 players up.
@@ -235,7 +292,7 @@ export const DEAL_RULES = [
   'Every other seat draws a random role from the pool, so roles can repeat: two Seers or three Hunters can happen. Up to 2 copies of a role under 8 players, 3 under 14, 4 from 14.',
   'Only one each of Cupid, White Werewolf, Serial Killer, Cult Leader and Piper: a second copy would have nothing to do or would share the first one\'s win.',
   'Masons come in groups of 2 to 4, from 7 players up. Cupid from 6 players up.',
-  'Apprentice Seer, Lycan and Sorceress only appear with a Seer. The White Werewolf needs two other wolves.',
+  'Apprentice Seer and Sorceress only appear with a Seer. The White Werewolf needs two other wolves.',
   'At most one lone killer (Serial Killer or White Werewolf), a limited number of wolf helpers (Minion, Sorceress) and solo roles.',
   'If the pool has only Villagers left to give, or no Villager is pooled and seats remain, the rest are Villagers.',
   'Out of many random deals, the phone picks a fair one.',
@@ -252,7 +309,7 @@ export function validatePool(pool, playerCount) {
 }
 
 const randInt = (lo, hi, rng) => lo + Math.floor(rng() * (hi - lo + 1));
-const NEEDS_SEER = ['apprenticeseer', 'lycan', 'sorceress'];
+const NEEDS_SEER = ['apprenticeseer', 'sorceress'];
 const LONE_KILLERS = ['serialkiller', 'whitewolf'];
 const HELPERS = ['minion', 'sorceress'];
 

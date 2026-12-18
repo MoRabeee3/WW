@@ -64,22 +64,35 @@ test('wolves kill their victim', () => {
   assert.equal(g.day, 1);
 });
 
-test('doctor saves the victim and cannot repeat', () => {
+test('doctor saves the victim, can repeat a target, and self-protects only once', () => {
   const g = make(['werewolf', 'seer', 'doctor', 'villager', 'villager']);
   night(g, { wolves: t(3), doctor: t(3) });
   assert.equal(alive(g, 3), true);
   assert.ok(g.news.some((n) => n.type === 'quiet'));
   R.startNight(g);
-  assert.ok(!R.stepTargets(g, 'doctor').options.some((p) => p.id === 3));
+  assert.ok(R.stepTargets(g, 'doctor').options.some((p) => p.id === 3), 'same player again is fine');
+  R.applyStep(g, 'doctor', t(2));
+  R.resolveNight(g);
+  R.startNight(g);
+  assert.ok(!R.stepTargets(g, 'doctor').options.some((p) => p.id === 2), 'no second self-protect');
 });
 
-test('seer sees the exact role, and a Lycan as a Werewolf', () => {
+test('seer sees the exact role, a Lycan included', () => {
   const g = make(['werewolf', 'seer', 'lycan', 'minion', 'villager']);
   R.startNight(g);
   assert.equal(R.applyStep(g, 'seer', t(0)).role, 'werewolf');
-  assert.equal(R.applyStep(g, 'seer', t(2)).role, 'werewolf');
+  assert.equal(R.applyStep(g, 'seer', t(2)).role, 'lycan');
   assert.equal(R.applyStep(g, 'seer', t(3)).role, 'minion');
   assert.equal(R.applyStep(g, 'seer', t(4)).role, 'villager');
+});
+
+test('a Lycan attacked by the wolves becomes a werewolf', () => {
+  const g = make(['werewolf', 'lycan', 'villager', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(1) });
+  assert.equal(alive(g, 1), true);
+  assert.equal(R.player(g, 1).role, 'werewolf');
+  assert.equal(R.player(g, 1).origRole, 'lycan');
+  assert.ok(R.playerSteps(g, R.player(g, 1)).includes('turned'));
 });
 
 test('tanner only gets a skip; witch can skip and keep both potions', () => {
@@ -166,10 +179,21 @@ test('cupid lovers die together and mixed lovers win', () => {
   assert.equal(R.checkWin(h).winner, 'lovers');
 });
 
-test('bodyguard dies in place of the target', () => {
+test('bodyguard takes the hit, survives the first and dies on the second', () => {
   const g = make(['werewolf', 'bodyguard', 'villager', 'villager', 'villager', 'villager']);
   night(g, { wolves: t(2), bodyguard: t(2) });
   assert.equal(alive(g, 2), true);
+  assert.equal(alive(g, 1), true, 'first hit survived');
+  night(g, { wolves: t(3), bodyguard: t(3) });
+  assert.equal(alive(g, 3), true);
+  assert.equal(alive(g, 1), false, 'second hit kills');
+});
+
+test('a bodyguard attacked directly survives once', () => {
+  const g = make(['werewolf', 'bodyguard', 'villager', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(1), bodyguard: t(2) });
+  assert.equal(alive(g, 1), true);
+  night(g, { wolves: t(1), bodyguard: t(2) });
   assert.equal(alive(g, 1), false);
 });
 
@@ -340,14 +364,16 @@ test('white werewolf kills a wolf on even nights and wins alone', () => {
 
 // ---------- group E ----------
 
-test('serial killer is immune to wolves and wins at the end', () => {
+test('wolves can kill the serial killer; the killer wins at the end', () => {
   const g = make(['werewolf', 'serialkiller', 'villager', 'villager', 'villager']);
-  night(g, { wolves: t(1), serialkiller: t(0) });
-  assert.equal(alive(g, 1), true);
-  assert.equal(alive(g, 0), false);
-  assert.equal(R.checkWin(g), null);
-  R.killPlayers(g, [{ id: 2, cause: 'vote' }, { id: 3, cause: 'vote' }]);
-  assert.equal(R.checkWin(g).winner, 'serialkiller');
+  night(g, { wolves: t(1), serialkiller: t(2) });
+  assert.equal(alive(g, 1), false);
+  const h = make(['werewolf', 'serialkiller', 'villager', 'villager', 'villager']);
+  night(h, { wolves: t(2), serialkiller: t(0) });
+  assert.equal(alive(h, 0), false);
+  assert.equal(R.checkWin(h), null);
+  R.killPlayers(h, [{ id: 3, cause: 'vote' }]);
+  assert.equal(R.checkWin(h).winner, 'serialkiller');
 });
 
 test('cult leader wins when everyone alive is in the cult', () => {
@@ -451,7 +477,7 @@ test('random deck: right size and stays in the pool', () => {
         assert.equal(deck.length, n);
         assert.ok(deck.some((id) => PACK_ROLES.includes(id)), 'has a wolf');
         assert.ok(deck.every((id) => pool.includes(id) || id === 'villager'), 'inside pool');
-        assert.ok(deck.some((id) => !['werewolf', 'wolfcub', 'bigbadwolf', 'alphawolf', 'whitewolf'].includes(id)), 'has a non-wolf');
+        assert.ok(deck.some((id) => !PACK_ROLES.includes(id) && id !== 'whitewolf'), 'has a non-wolf');
       }
     }
   }
@@ -530,13 +556,13 @@ test('wolf cub revenge in pass mode takes the top two', () => {
 test('random deck follows the deal rules', () => {
   let seed = 11;
   const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const pools = [Object.keys(ROLES), ['werewolf', 'seer'], ['alphawolf', 'wolfcub', 'lycan', 'apprenticeseer', 'sorceress'], ['werewolf', 'whitewolf', 'serialkiller', 'tanner', 'angel', 'piper', 'cultleader']];
+  const pools = [Object.keys(ROLES), ['werewolf', 'seer'], ['alphawolf', 'wolfcub', 'apprenticeseer', 'sorceress'], ['werewolf', 'whitewolf', 'serialkiller', 'tanner', 'angel', 'piper', 'cultleader']];
   for (const pool of pools) {
     for (let n = 5; n <= 20; n++) {
       for (let i = 0; i < 15; i++) {
         const deck = randomDeck(pool, n, rng);
         const count = (id) => deck.filter((x) => x === id).length;
-        const pack = deck.filter((x) => ['werewolf', 'wolfcub', 'bigbadwolf', 'alphawolf'].includes(x)).length;
+        const pack = deck.filter((x) => PACK_ROLES.includes(x)).length;
         const [lo, hi] = wolfRange(n);
         assert.equal(deck.length, n);
         assert.ok(pack >= 1 && pack <= hi, `wolves ${pack} for ${n}`);
@@ -547,7 +573,7 @@ test('random deck follows the deal rules', () => {
         for (const id of ONLY_ONE) assert.ok(count(id) <= 1, `${id} once`);
         assert.ok([0, 2, 3, 4].includes(count('mason')));
         if (count('mason')) assert.ok(n >= 7);
-        if (!deck.includes('seer')) for (const id of ['apprenticeseer', 'lycan', 'sorceress']) assert.equal(count(id), 0, `${id} needs a seer`);
+        if (!deck.includes('seer')) for (const id of ['apprenticeseer', 'sorceress']) assert.equal(count(id), 0, `${id} needs a seer`);
         if (deck.includes('whitewolf')) assert.ok(pack >= 2);
         assert.ok(count('serialkiller') + count('whitewolf') <= 1, 'one lone killer');
         assert.ok(deck.every((id) => pool.includes(id) || id === 'villager'));
@@ -568,19 +594,19 @@ test('a small pool fills the rest with villagers; a big pool fits any table', ()
 
 // ---------- repeated roles ----------
 
-test('two doctors protect two players, each with their own memory', () => {
+test('two doctors protect two players, each with their own self-protect', () => {
   const g = make(['werewolf', 'werewolf', 'doctor', 'doctor', 'villager', 'villager', 'villager', 'villager']);
   R.startNight(g);
-  R.applyStep(g, 'doctor', t(4), R.player(g, 2));
+  R.applyStep(g, 'doctor', t(2), R.player(g, 2));
   R.applyStep(g, 'doctor', t(5), R.player(g, 3));
-  R.applyWolfVote(g, 0, [4]);
-  R.applyWolfVote(g, 1, [4]);
+  R.applyWolfVote(g, 0, [5]);
+  R.applyWolfVote(g, 1, [5]);
   R.resolveNight(g);
-  assert.equal(alive(g, 4), true);
+  assert.equal(alive(g, 5), true);
   R.startNight(g);
   const opts = (d) => R.stepTargets(g, 'doctor', R.player(g, d)).options.map((p) => p.id);
-  assert.ok(!opts(2).includes(4) && opts(2).includes(5));
-  assert.ok(!opts(3).includes(5) && opts(3).includes(4));
+  assert.ok(!opts(2).includes(2) && opts(2).includes(3));
+  assert.ok(opts(3).includes(3) && opts(3).includes(5));
 });
 
 test('two witches each have their own potions', () => {
@@ -690,4 +716,193 @@ test('death news never names the role', async () => {
   R.eliminate(g, 2);
   R.resolvePending(g, 3);
   assert.equal(newsText(g.news.at(-1), g), 'P3 was shot.');
+});
+
+// ---------- roles added to match the classic one-phone game ----------
+
+test('aura seer: good, evil or unknown', () => {
+  const g = make(['werewolf', 'auraseer', 'minion', 'tanner', 'lycan', 'villager']);
+  R.startNight(g);
+  const aura = (i) => R.applyStep(g, 'auraseer', t(i), R.player(g, 1)).aura;
+  assert.equal(aura(0), 'evil');
+  assert.equal(aura(2), 'evil');
+  assert.equal(aura(3), 'unknown');
+  assert.equal(aura(4), 'good');
+  assert.equal(aura(5), 'good');
+});
+
+test('priest: holy water kills a wolf, or the priest on a miss; not on day 1', () => {
+  const g = make(['werewolf', 'werewolf', 'priest', 'villager', 'villager', 'villager', 'villager', 'priest']);
+  night(g, { wolves: t(3) });
+  assert.equal(g.day, 1);
+  assert.equal(R.dayPowers(g, R.player(g, 2))[0].ready, false);
+  assert.equal(R.useDayPower(g, R.player(g, 2), 'priest', 0), false);
+  g.day = 2;
+  assert.equal(R.useDayPower(g, R.player(g, 2), 'priest', 0), true);
+  assert.equal(alive(g, 0), false);
+  assert.ok(R.player(g, 2).priestRevealed);
+  assert.equal(R.dayPowers(g, R.player(g, 2)).length, 0, 'once per game');
+  R.useDayPower(g, R.player(g, 7), 'priest', 4);
+  assert.equal(alive(g, 7), false);
+  assert.equal(alive(g, 4), true);
+  assert.ok(g.news.some((n) => n.type === 'holyMiss'));
+});
+
+test('gunner: two bullets, one per day, from day 2', () => {
+  const g = make(['werewolf', 'gunner', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  const gun = R.player(g, 1);
+  g.day = 1;
+  assert.equal(R.useDayPower(g, gun, 'gunner', 2), false);
+  g.day = 2;
+  assert.equal(R.useDayPower(g, gun, 'gunner', 2), true);
+  assert.equal(alive(g, 2), false);
+  assert.equal(R.useDayPower(g, gun, 'gunner', 3), false, 'one shot per day');
+  g.day = 3;
+  assert.equal(R.useDayPower(g, gun, 'gunner', 3), true);
+  assert.equal(R.dayPowers(g, gun).length, 0, 'out of bullets');
+  assert.ok(gun.gunnerRevealed);
+});
+
+test('mayor role: reveal once, then the vote counts twice', () => {
+  const g = make(['werewolf', 'mayorrole', 'villager', 'villager', 'villager']);
+  g.day = 1;
+  assert.equal(R.countVotes(g, { 1: 2, 3: 4 }).out, null);
+  R.useDayPower(g, R.player(g, 1), 'mayor');
+  assert.equal(R.countVotes(g, { 1: 2, 3: 4 }).out, 2);
+  assert.equal(R.dayPowers(g, R.player(g, 1)).length, 0);
+});
+
+test('wise man: wolves cannot kill him, others can', () => {
+  const g = make(['werewolf', 'wiseman', 'serialkiller', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(1), serialkiller: t(3) });
+  assert.equal(alive(g, 1), true);
+  night(g, { wolves: t(4), serialkiller: t(1) });
+  assert.equal(alive(g, 1), false);
+});
+
+test('leper: wolves who eat the leper cannot kill the next night', () => {
+  const g = make(['werewolf', 'leper', 'villager', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(1) });
+  assert.equal(alive(g, 1), false);
+  R.startNight(g);
+  assert.equal(R.stepTargets(g, 'wolves').count, 0);
+  R.applyStep(g, 'wolves', t(2));
+  R.resolveNight(g);
+  assert.equal(alive(g, 2), true);
+  night(g, { wolves: t(2) });
+  assert.equal(alive(g, 2), false, 'sickness lasts one night');
+});
+
+test('mad scientist: kills both living neighbors on death', () => {
+  const g = make(['villager', 'madscientist', 'villager', 'werewolf', 'villager', 'villager']);
+  R.killPlayers(g, [{ id: 1, cause: 'vote' }]);
+  assert.equal(alive(g, 0), false);
+  assert.equal(alive(g, 2), false);
+  assert.equal(alive(g, 3), true);
+});
+
+test('doppelganger: takes the role and side of the copied player', () => {
+  const g = make(['werewolf', 'doppelganger', 'seer', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  R.applyStep(g, 'doppelganger', t(0), R.player(g, 1));
+  R.resolveNight(g);
+  R.killPlayers(g, [{ id: 0, cause: 'vote' }]);
+  const d = R.player(g, 1);
+  assert.equal(d.role, 'werewolf');
+  assert.equal(R.checkWin(g), null, 'the game goes on with the new wolf');
+  assert.ok(R.playerSteps(g, d).includes('copied'));
+  R.markCopied(g, d);
+  assert.ok(!R.playerSteps(g, d).includes('turned'));
+});
+
+test('lone wolf: shares the wolf win only as the last wolf alive', () => {
+  const g = make(['werewolf', 'lonewolf', 'villager', 'villager']);
+  R.killPlayers(g, [{ id: 2, cause: 'vote' }]);
+  let w = R.checkWin(g);
+  assert.equal(w.winner, 'wolves');
+  assert.ok(!w.ids.includes(1));
+  const h = make(['werewolf', 'lonewolf', 'villager', 'villager']);
+  R.killPlayers(h, [{ id: 0, cause: 'vote' }, { id: 2, cause: 'vote' }]);
+  w = R.checkWin(h);
+  assert.equal(w.winner, 'wolves');
+  assert.ok(w.ids.includes(1), 'last wolf alive: the Lone Wolf wins too');
+});
+
+test('junior werewolf: picks a non-wolf to die with them', () => {
+  const g = make(['juniorwolf', 'werewolf', 'villager', 'villager', 'villager', 'villager']);
+  R.killPlayers(g, [{ id: 0, cause: 'vote' }]);
+  const item = g.pending.find((x) => x.type === 'junior');
+  assert.ok(item);
+  assert.ok(!R.pendingTargets(g, item).some((p) => p.id === 1), 'not a wolf');
+  while (g.pending[0] !== item) R.resolvePending(g, null);
+  R.resolvePending(g, 3);
+  assert.equal(alive(g, 3), false);
+});
+
+test('tough guy: blocks the attack, both learn roles, dies at the end of the next day', () => {
+  const g = make(['werewolf', 'toughguy', 'villager', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  R.applyStep(g, 'toughguy', t(2), R.player(g, 1));
+  R.applyWolfVote(g, 0, [2]);
+  R.resolveNight(g);
+  assert.equal(alive(g, 2), true);
+  assert.equal(alive(g, 1), true);
+  assert.deepEqual(R.player(g, 1).notes, [{ kind: 'toughSaw', id: 0, role: 'werewolf' }]);
+  assert.deepEqual(R.player(g, 0).notes, [{ kind: 'toughMet', id: 1 }]);
+  assert.ok(g.pending.some((x) => x.type === 'note' && x.id === 1));
+  R.eliminate(g, null);
+  R.endDay(g);
+  assert.equal(alive(g, 1), false);
+});
+
+test('harlot: safe away from home, dies visiting a wolf or a victim', () => {
+  const g = make(['werewolf', 'harlot', 'villager', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(1), harlot: t(2) });
+  assert.equal(alive(g, 1), true, 'not home');
+  night(g, { wolves: t(3), harlot: t(3) });
+  assert.equal(alive(g, 1), false, 'host killed');
+  const h = make(['werewolf', 'harlot', 'villager', 'villager', 'villager', 'villager']);
+  night(h, { wolves: t(2), harlot: t(0) });
+  assert.equal(alive(h, 1), false, 'visited a wolf');
+});
+
+test('grumpy grandma: silences from night 2', () => {
+  const g = make(['werewolf', 'grandma', 'villager', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  assert.ok(!g.nightSteps.includes('grandma'));
+  assert.ok(!R.playerSteps(g, R.player(g, 1)).includes('grandma'));
+  R.resolveNight(g);
+  night(g, { wolves: t(5), grandma: t(2) });
+  assert.ok(g.silenced.includes(2));
+  assert.equal(R.canVote(g, R.player(g, 2)), false);
+});
+
+test('little girl: 5% caught, 20% sees a wolf, else nothing', () => {
+  const g = make(['werewolf', 'littlegirl', 'villager', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  const girl = R.player(g, 1);
+  assert.deepEqual(R.applyStep(g, 'littlegirl', { peek: true, roll: 0.5 }, girl), { dark: true });
+  assert.deepEqual(R.applyStep(g, 'littlegirl', { peek: true, roll: 0.1, pick: 0 }, girl), { saw: 0 });
+  assert.equal(R.applyStep(g, 'littlegirl', { peek: false }, girl), null);
+  R.applyStep(g, 'littlegirl', { peek: true, roll: 0.01 }, girl);
+  R.applyWolfVote(g, 0, [3]);
+  R.resolveNight(g);
+  assert.equal(alive(g, 1), false);
+});
+
+test('witch cannot poison on the first night', () => {
+  const g = make(['werewolf', 'witch', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  assert.equal(R.stepInfo(g, 'witch').canPoison, false);
+  R.resolveNight(g);
+  R.startNight(g);
+  assert.equal(R.stepInfo(g, 'witch').canPoison, true);
+});
+
+test('cult leader: cult members die with the leader', () => {
+  const g = make(['werewolf', 'cultleader', 'villager', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(5), cultleader: t(2) });
+  R.killPlayers(g, [{ id: 1, cause: 'vote' }]);
+  assert.equal(alive(g, 2), false);
+  assert.equal(alive(g, 3), true);
 });

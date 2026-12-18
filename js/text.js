@@ -21,6 +21,13 @@ export const STEP_TEXT = {
   cupid: { title: 'Cupid', me: 'I am Cupid', icon: ROLES.cupid.icon, wake: 'Cupid, wake up. Choose two players to fall in love.', sleep: 'Cupid, close your eyes.', prompt: 'Pick two players to be the Lovers.' },
   lovers: { title: 'Lovers', me: 'We are the Lovers', icon: '💞', wake: 'Lovers, wake up. Look at the phone to see who you love.', sleep: 'Lovers, close your eyes.', prompt: 'These two are in love. If one dies, so does the other.' },
   wildchild: { title: 'Wild Child', me: 'I am the Wild Child', icon: ROLES.wildchild.icon, wake: 'Wild Child, wake up. Choose your role model.', sleep: 'Wild Child, close your eyes.', prompt: 'Pick your role model. If they die, you become a werewolf.' },
+  doppelganger: { title: 'Doppelganger', me: 'I am the Doppelganger', icon: ROLES.doppelganger.icon, wake: 'Doppelganger, wake up. Choose the player you will copy.', sleep: 'Doppelganger, close your eyes.', prompt: 'Pick a player. If they die, you take their role and their side.' },
+  copied: { title: 'Doppelganger', me: 'I am the Doppelganger', icon: ROLES.doppelganger.icon, wake: 'Doppelganger, wake up. See if you have a new role.', sleep: 'Doppelganger, close your eyes.', prompt: 'The player you copied has died. You now have their role:' },
+  toughguy: { title: 'Tough Guy', me: 'I am the Tough Guy', icon: ROLES.toughguy.icon, wake: 'Tough Guy, wake up. Choose someone to guard.', sleep: 'Tough Guy, close your eyes.', prompt: 'Pick a player to guard. You can pick yourself.' },
+  harlot: { title: 'Harlot', me: 'I am the Harlot', icon: ROLES.harlot.icon, wake: 'Harlot, wake up. Choose whose house you spend the night in.', sleep: 'Harlot, close your eyes.', prompt: 'Pick a player to visit tonight.' },
+  auraseer: { title: 'Aura Seer', me: 'I am the Aura Seer', icon: ROLES.auraseer.icon, wake: 'Aura Seer, wake up. Choose a player to check.', sleep: 'Aura Seer, close your eyes.', prompt: 'Pick a player to see their aura.' },
+  grandma: { title: 'Grumpy Grandma', me: 'I am the Grumpy Grandma', icon: ROLES.grandma.icon, wake: 'Grumpy Grandma, wake up. Choose someone to silence.', sleep: 'Grumpy Grandma, close your eyes.', prompt: 'Pick a player. They cannot talk or vote tomorrow.' },
+  littlegirl: { title: 'Little Girl', me: 'I am the Little Girl', icon: ROLES.littlegirl.icon, wake: 'Little Girl, wake up. Will you peek at the wolves?', sleep: 'Little Girl, close your eyes.', prompt: 'Peek at the werewolves? 20% chance you see one of them, 5% chance they catch you and you die.' },
   masons: { title: 'Masons', me: 'We are the Masons', icon: ROLES.mason.icon, wake: 'Masons, wake up and see each other.', sleep: 'Masons, close your eyes.', prompt: 'These are the Masons. You can trust each other.' },
   minion: { title: 'Minion', me: 'I am the Minion', icon: ROLES.minion.icon, wake: 'Minion, wake up. See who the werewolves are.', sleep: 'Minion, close your eyes.', prompt: 'These are the werewolves. They do not know who you are.' },
   bodyguard: { title: 'Bodyguard', me: 'I am the Bodyguard', icon: ROLES.bodyguard.icon, wake: 'Bodyguard, wake up. Choose someone to guard.', sleep: 'Bodyguard, close your eyes.', prompt: 'Pick someone to guard. If they are attacked, you die instead.' },
@@ -45,9 +52,11 @@ export const SAY = {
   vote: 'Time to vote.',
 };
 
-const NIGHT_CAUSES = ['wolves', 'bigbadwolf', 'whitewolf', 'serialkiller', 'poison', 'knight', 'bodyguard'];
+const NIGHT_CAUSES = ['wolves', 'bigbadwolf', 'whitewolf', 'serialkiller', 'poison', 'knight', 'bodyguard', 'harlot'];
 
 // One morning or vote event as a sentence.
+const name = (g, id) => g.players.find((x) => x.id === id).name;
+
 export function newsText(n, g) {
   const p = n.id != null ? g.players.find((x) => x.id === n.id) : null;
   // Roles of dead players stay secret until the game is over.
@@ -60,9 +69,13 @@ export function newsText(n, g) {
     case 'idiot': return `${p.name} is the Village Idiot. They stay alive but can no longer vote.`;
     case 'prince': return `${p.name} is the Prince and cannot be eliminated this way. They stay alive.`;
     case 'newMayor': return `${p.name} is the new Mayor.`;
+    case 'mayorReveal': return `${p.name} reveals they are the Mayor. Their vote now counts twice.`;
+    case 'holyHit': return `${p.name} is the Priest and threw holy water at ${name(g, n.target)}, who was a werewolf.`;
+    case 'holyMiss': return `${p.name} threw holy water at ${name(g, n.target)}, who is not a werewolf. The holy water turned on ${p.name}.`;
+    case 'gunshot': return `${p.name} is the Gunner and fired at ${name(g, n.target)}.`;
     case 'death':
       if (n.cause === 'grief') return `${p.name} died of a broken heart.${was}`;
-      if (n.cause === 'hunter') return `${p.name} was shot.${was}`;
+      if (n.cause === 'hunter' || n.cause === 'gunner') return `${p.name} was shot.${was}`;
       if (n.cause === 'vote') return `The village voted out ${p.name}.${was}`;
       if (NIGHT_CAUSES.includes(n.cause)) return `${p.name} was found dead.${was}`;
       return `${p.name} died.${was}`;

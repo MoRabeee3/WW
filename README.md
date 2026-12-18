@@ -13,7 +13,7 @@ A pass-and-play Werewolf game for one iPhone. It is a web app: open it in Safari
 
 If you prefer the classic way, turn off "Pass the phone at night" on the roles screen. Everyone then closes their eyes and the phone calls each role out loud.
 
-There are 31 roles, plus an optional elected Mayor. The full list and rules are in [PLAN.md](PLAN.md) and on the "Roles and rules" screen.
+There are 45 roles, plus an optional elected Mayor. Priest, Gunner and Mayor use their powers during the day with the "Use a day power" button. The full list and rules are in [PLAN.md](PLAN.md) and on the "Roles and rules" screen.
 
 ## Install on iPhone
 
