@@ -434,7 +434,7 @@ test('a full random game always ends', () => {
 
 // ---------- random pool ----------
 
-import { randomDeck, validatePool, PACK_ROLES, wolfRange } from '../js/roles.js';
+import { randomDeck, validatePool, PACK_ROLES, wolfRange, copyCap, ONLY_ONE } from '../js/roles.js';
 
 test('random deck: right size and stays in the pool', () => {
   let seed = 3;
@@ -542,9 +542,10 @@ test('random deck follows the deal rules', () => {
         assert.ok(pack >= 1 && pack <= hi, `wolves ${pack} for ${n}`);
         assert.ok(pack < n / 3 || n < 6, `wolves under a third: ${pack}/${n}`);
         for (const id of new Set(deck)) {
-          if (!['werewolf', 'villager', 'mason'].includes(id)) assert.equal(count(id), 1, `${id} once`);
+          if (!['werewolf', 'villager'].includes(id)) assert.ok(count(id) <= copyCap(id, n), `${id} x${count(id)} at ${n}`);
         }
-        assert.ok([0, 2, 3].includes(count('mason')));
+        for (const id of ONLY_ONE) assert.ok(count(id) <= 1, `${id} once`);
+        assert.ok([0, 2, 3, 4].includes(count('mason')));
         if (count('mason')) assert.ok(n >= 7);
         if (!deck.includes('seer')) for (const id of ['apprenticeseer', 'lycan', 'sorceress']) assert.equal(count(id), 0, `${id} needs a seer`);
         if (deck.includes('whitewolf')) assert.ok(pack >= 2);
@@ -558,7 +559,8 @@ test('random deck follows the deal rules', () => {
 
 test('a small pool fills the rest with villagers; a big pool fits any table', () => {
   const small = randomDeck(['werewolf', 'seer'], 12);
-  assert.equal(small.filter((x) => x === 'seer').length, 1);
+  const seers = small.filter((x) => x === 'seer').length;
+  assert.ok(seers >= 1 && seers <= 3, `seers ${seers}`);
   assert.equal(small.length, 12);
   const big = randomDeck(Object.keys(ROLES), 5);
   assert.equal(big.length, 5);

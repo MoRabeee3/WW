@@ -7,7 +7,7 @@ A pass-and-play Werewolf game for one iPhone. It is a web app: open it in Safari
 1. Add players in seating order, clockwise.
 2. Pick roles, in one of two ways:
    - **Exact roles:** choose each role and how many. Empty seats become Villagers.
-   - **Random from a pool:** choose which roles may appear, as many as you like. The phone deals a sensible, fair mix from the pool and tells nobody which roles are in the game. "How the deal works" on that screen lists the rules.
+   - **Random from a pool:** choose which roles may appear, as many as you like. Roles can come up more than once (two Seers, three Witches). The phone deals a sensible, fair mix from the pool and tells nobody which roles are in the game. "How the deal works" on that screen lists the rules.
 3. At night, pass the phone around. Each player sees their role and does their action on the spot: wolves vote, the Seer checks someone, and so on. Players with no power pick a suspect, so every turn looks the same. On night 1 this is also when everyone first sees their role.
 4. In the morning the phone announces who died. Talk, then hold a secret vote: the phone goes round, each player votes alone, and only the totals and the result are shown.
 
@@ -25,7 +25,7 @@ There are 31 roles, plus an optional elected Mayor. The full list and rules are 
 
 ```
 npm run serve      # serves on http://localhost:8000
-npm test           # rule tests, needs Node 18+
+npm test           # rule tests and every-combination games, needs Node 18+
 ```
 
 No build step and no packages. Every file is plain HTML, CSS and JavaScript.
