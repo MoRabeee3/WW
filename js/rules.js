@@ -26,6 +26,7 @@ export const inDeck = (g, role) => (g.pool || g.deck).includes(role);
 export const isWolf = (p) => WOLF_ROLES.includes(p.role);
 export const looksLikeWolf = (p) => isWolf(p) || p.role === 'lycan';
 export const wolfSide = (p) => isWolf(p) || ROLES[p.role].team === 'wolves';
+export const seenRole = (p) => (p.role === 'lycan' ? 'werewolf' : p.role);
 export const isSeer = (p) => p.role === 'seer' || (p.role === 'apprenticeseer' && p.promoted);
 
 // Nearest living players to the left and right, in seating order.
@@ -293,9 +294,11 @@ export function applyStep(g, id, payload = {}, actor = null) {
       if (actor) actor.lastProtect = t[0]; else g.lastProtect = t[0];
       return null;
     case 'seer': {
+      // The Seer learns the exact role. A Lycan shows up as a Werewolf.
       const p = player(g, t[0]);
-      g.log.push({ night: g.night, type: 'seer', target: p.id, wolf: looksLikeWolf(p) });
-      return { wolf: looksLikeWolf(p) };
+      const role = seenRole(p);
+      g.log.push({ night: g.night, type: 'seer', target: p.id, role });
+      return { role, wolf: looksLikeWolf(p) };
     }
     case 'fox': {
       const p = player(g, t[0]);
@@ -375,7 +378,7 @@ export function playerSteps(g, p) {
   if (p.role === 'cultleader') steps.push('cultleader');
   if (p.role === 'piper') steps.push('piper');
   const acts = steps.filter((x) => !['turned', 'lovers', 'masons', 'minion'].includes(x));
-  if (!acts.length) steps.push('suspect');
+  if (!acts.length) steps.push(p.role === 'tanner' ? 'idle' : 'suspect');
   return steps;
 }
 

@@ -18,7 +18,7 @@ export const ROLES = {
   },
   seer: {
     name: 'Seer', icon: '🔮', team: 'village', group: 'A', weight: 7, max: 1,
-    desc: 'Each night, pick one player. The phone tells you if they are a werewolf.',
+    desc: 'Each night, pick one player. The phone shows you their role.',
   },
   doctor: {
     name: 'Doctor', icon: '🩺', team: 'village', group: 'A', weight: 5, max: 1,
@@ -48,7 +48,7 @@ export const ROLES = {
   },
   lycan: {
     name: 'Lycan', icon: '🌕', team: 'village', group: 'B', weight: -1, max: 1,
-    desc: 'You are a Villager, but you have wolf blood. The Seer sees you as a werewolf.',
+    desc: 'You are a Villager, but you have wolf blood. The Seer sees you as a Werewolf.',
   },
   littlegirl: {
     name: 'Little Girl', icon: '👧', team: 'village', group: 'B', weight: 2, max: 1,
@@ -64,7 +64,7 @@ export const ROLES = {
   },
   minion: {
     name: 'Minion', icon: '😈', team: 'wolves', group: 'B', weight: -6, max: 1,
-    desc: 'You know who the wolves are, but they do not know you. You win if the wolves win. The Seer sees you as not a werewolf.',
+    desc: 'You know who the wolves are, but they do not know you. You win if the wolves win.',
   },
   tanner: {
     name: 'Tanner', icon: '🧥', team: 'solo', group: 'B', weight: -2, max: 1,
@@ -112,7 +112,7 @@ export const ROLES = {
   },
   sorceress: {
     name: 'Sorceress', icon: '🧙‍♀️', team: 'wolves', group: 'D', weight: -3, max: 1,
-    desc: 'You are on the wolf team, but you are not a wolf. Each night, pick a player to learn if they are the Seer. The Seer sees you as not a werewolf.',
+    desc: 'You are on the wolf team, but you are not a wolf. Each night, pick a player to learn if they are the Seer.',
   },
   whitewolf: {
     name: 'White Werewolf', icon: '🤍', team: 'solo', group: 'D', weight: -5, max: 1,

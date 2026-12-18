@@ -73,13 +73,26 @@ test('doctor saves the victim and cannot repeat', () => {
   assert.ok(!R.stepTargets(g, 'doctor').options.some((p) => p.id === 3));
 });
 
-test('seer sees wolves and lycans as wolves, minion as not', () => {
+test('seer sees the exact role, and a Lycan as a Werewolf', () => {
   const g = make(['werewolf', 'seer', 'lycan', 'minion', 'villager']);
   R.startNight(g);
-  assert.equal(R.applyStep(g, 'seer', t(0)).wolf, true);
-  assert.equal(R.applyStep(g, 'seer', t(2)).wolf, true);
-  assert.equal(R.applyStep(g, 'seer', t(3)).wolf, false);
-  assert.equal(R.applyStep(g, 'seer', t(4)).wolf, false);
+  assert.equal(R.applyStep(g, 'seer', t(0)).role, 'werewolf');
+  assert.equal(R.applyStep(g, 'seer', t(2)).role, 'werewolf');
+  assert.equal(R.applyStep(g, 'seer', t(3)).role, 'minion');
+  assert.equal(R.applyStep(g, 'seer', t(4)).role, 'villager');
+});
+
+test('tanner only gets a skip; witch can skip and keep both potions', () => {
+  const g = make(['werewolf', 'tanner', 'witch', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 1)), ['idle']);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 3)), ['suspect']);
+  R.applyStep(g, 'witch', { heal: null, poison: null }, R.player(g, 2));
+  R.applyWolfVote(g, 0, [3]);
+  R.resolveNight(g);
+  assert.equal(alive(g, 3), false);
+  const w = R.player(g, 2);
+  assert.ok(!w.healUsed && !w.poisonUsed);
 });
 
 test('village wins when wolves are gone', () => {

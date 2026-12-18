@@ -306,13 +306,20 @@ function witchView(info, submit, doneLabel = 'Done') {
     parts.push(h('p', { class: 'hint' }, 'Tap a name to poison them. Leave empty to keep the potion.'));
   } else parts.push(h('p', { class: 'hint' }, 'Your poison potion is used up.'));
 
-  return [h('div', { class: 'content' }, ...parts), footer(button(doneLabel, () => submit({ heal, poison }), 'primary'))];
+  return [h('div', { class: 'content' }, ...parts),
+    footer(button('Skip', () => submit({ heal: null, poison: null })), button(doneLabel, () => submit({ heal, poison }), 'primary'))];
 }
 
 function resultView(id, r) {
   let text;
   let good = true;
-  if (id === 'seer') { good = !r.wolf; text = `${name(r.target)} ${r.wolf ? 'is a werewolf' : 'is not a werewolf'}.`; }
+  if (id === 'seer') {
+    const role = ROLES[r.role];
+    good = !r.wolf;
+    return h('div', { class: 'center-stage' },
+      h('p', { class: 'big-label' }, `${name(r.target)} is ${role.max === 1 ? 'the' : 'a'}`),
+      h('div', { class: `result ${good ? 'good' : 'bad'}` }, `${role.icon} ${role.name}`));
+  }
   if (id === 'fox') {
     good = !r.wolf;
     text = r.wolf ? `There is a werewolf among ${names(r.checked)}.` : `No werewolf among ${names(r.checked)}. You have lost your power.`;
@@ -382,7 +389,7 @@ function turnSubmit(s, p, id, payload = {}) {
   let res = null;
   if (id === 'wolfvote') R.applyWolfVote(g, p.id, payload.targets || [], payload.convert);
   else if (id === 'turned') R.markTurned(g, p);
-  else if (!['lovers', 'masons', 'minion', 'suspect'].includes(id)) res = R.applyStep(g, id, payload, p);
+  else if (!['lovers', 'masons', 'minion', 'suspect', 'idle'].includes(id)) res = R.applyStep(g, id, payload, p);
   if (res) return setStage({ ...s, result: { ...res, id, target: payload.targets?.[0] } });
   save();
   advanceTurn(s);
@@ -407,6 +414,9 @@ function turnStepView(s, p, id) {
       return infoStep(info.players.length ? 'Your fellow Masons. You can trust them:' : 'You are the only Mason left.', infoList(info.players), () => submit());
     case 'minion':
       return infoStep('The werewolves are:', infoList(info.players), () => submit());
+    case 'idle':
+      return [h('div', { class: 'content' }, h('p', { class: 'prompt' }, 'You have nothing to do tonight.')),
+        footer(button('Skip', () => submit(), 'primary'))];
     case 'suspect': {
       let chosen = null;
       const ok = button('Confirm', () => submit(), 'primary');
