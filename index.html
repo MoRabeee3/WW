@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0d1020">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Werewolf">
+  <title>Werewolf</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="app">
+    <section class="screen" data-screen="home">
+      <div class="home-hero">
+        <div class="moon" aria-hidden="true"></div>
+        <h1 data-text="appTitle"></h1>
+        <p class="subtitle" data-text="appSubtitle"></p>
+      </div>
+      <div class="actions">
+        <button class="btn primary" data-go="players" data-text="newGame"></button>
+        <button class="btn" data-go="roles-info" data-text="rolesInfo"></button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="players">
+      <header class="bar">
+        <button class="icon-btn" data-back aria-label="Back">&#8249;</button>
+        <h2 data-text="playersTitle"></h2>
+      </header>
+      <div class="content">
+        <p class="placeholder" data-text="comingSoon"></p>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="roles-info">
+      <header class="bar">
+        <button class="icon-btn" data-back aria-label="Back">&#8249;</button>
+        <h2 data-text="rolesInfo"></h2>
+      </header>
+      <div class="content">
+        <p class="placeholder" data-text="comingSoon"></p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
