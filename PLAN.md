@@ -1,5 +1,14 @@
 # Werewolf for iPhone: work plan
 
+## Status
+
+Steps 1 to 14 are done. Step 15 (putting it online) needs a hosting decision; see "Deployment".
+
+- 40 rule tests pass (`npm test`), including 600 random 18-player games that must all end with a winner.
+- Browser games at iPhone size were played from setup to game over with every role, with no errors.
+- Offline use and resuming a game after a reload were checked in the browser.
+- iOS Safari has no vibration API, so the game uses a short chime instead.
+
 A pass-and-play Werewolf game that runs on one iPhone. It is a web app saved to the home screen, so it opens full-screen and works offline.
 
 ## Decisions
@@ -14,7 +23,7 @@ A pass-and-play Werewolf game that runs on one iPhone. It is a web app saved to 
 | Offline | Service worker caches every file after the first visit |
 | Saving | Game state stored in `localStorage`, so a closed tab or a phone call doesn't lose the game |
 | Language | English first. The text lives in one file so Arabic can be added later. |
-| Roles | 33 roles in 5 groups (below). Each role is one entry in `js/roles.js`, so adding a role later means adding one entry and its rule. |
+| Roles | 31 role cards in 5 groups, plus an optional elected Mayor (below). Each role is one entry in `js/roles.js`, so adding a role later means adding one entry and its rule. |
 
 ## Roles
 
@@ -127,14 +136,16 @@ Run after every death, in this order. The first match ends the game.
 ## File layout
 
 ```
-index.html          one page, every screen is a <section>
+index.html          the page shell
 css/style.css       dark theme, large touch targets, iPhone safe areas
-js/roles.js         every role: name, team, weight, night order, description
-js/rules.js         pure game logic: night resolution, voting, win check
-js/state.js         game state, save and load
-js/screens.js       draws each screen and handles taps
-js/narrator.js      text-to-speech queue and mute
-js/text.js          every string the player sees
+js/roles.js         every role: name, team, weight, description, setup checks
+js/rules.js         pure game logic: night order, night resolution, voting, win check
+js/state.js         save and load (game and preferences)
+js/setup.js         home, players, roles, settings and role guide screens
+js/game.js          reveal, night, morning, day, vote and game over screens
+js/ui.js            small DOM helpers
+js/narrator.js      text-to-speech queue, mute, chimes
+js/text.js          narration lines and announcements
 js/app.js           starts the app, moves between screens
 sw.js               service worker for offline use
 manifest.json       name, icons, full-screen mode
