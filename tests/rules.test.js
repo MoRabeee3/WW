@@ -146,13 +146,26 @@ test('first night order skips missing roles and fakes dead ones', () => {
 
 // ---------- group B ----------
 
-test('hunter shoots on death', () => {
+test('hunter aims at night and takes the target down on death', () => {
   const g = make(['werewolf', 'hunter', 'villager', 'villager', 'villager', 'villager']);
-  night(g, { wolves: t(1) });
-  assert.deepEqual(g.pending, [{ type: 'hunter', id: 1 }]);
-  R.resolvePending(g, 0);
-  assert.equal(alive(g, 0), false);
+  night(g, { wolves: t(2), hunter: t(3) });
+  assert.equal(R.player(g, 1).aim, 3);
+  night(g, { wolves: t(1), hunter: t(0) });
+  assert.equal(alive(g, 1), false);
+  assert.equal(alive(g, 0), false, 'the new aim dies with the Hunter');
+  assert.equal(alive(g, 3), true, 'the old aim is safe');
+  assert.ok(!g.pending.some((x) => x.type === 'hunter'), 'no shot after death');
   assert.equal(R.checkWin(g).winner, 'village');
+});
+
+test('hunter voted out takes the aim with him; no aim, nobody dies', () => {
+  const g = make(['werewolf', 'hunter', 'villager', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(2), hunter: t(4) });
+  R.eliminate(g, 1);
+  assert.equal(alive(g, 4), false);
+  const h2 = make(['werewolf', 'hunter', 'villager', 'villager', 'villager', 'villager']);
+  R.eliminate(h2, 1);
+  assert.equal(R.living(h2).length, 5);
 });
 
 test('witch heals and poisons once each', () => {
@@ -703,18 +716,17 @@ test('every death gets a private last turn, the Hunter included', () => {
   R.resolvePending(g, 4);
   assert.equal(alive(g, 4), true, 'a farewell does not shoot');
   R.eliminate(g, 1);
-  assert.deepEqual(g.pending, [{ type: 'hunter', id: 1 }]);
+  assert.deepEqual(g.pending, [{ type: 'farewell', id: 1 }]);
 });
 
 test('death news never names the role', async () => {
   const { newsText } = await import('../js/text.js');
   const g = make(['werewolf', 'seer', 'hunter', 'villager', 'villager', 'villager']);
-  night(g, { wolves: t(1) });
+  night(g, { wolves: t(1), hunter: t(3) });
   const line = newsText(g.news[0], g);
   assert.ok(!/Seer/.test(line), line);
   R.resolvePending(g, null);
   R.eliminate(g, 2);
-  R.resolvePending(g, 3);
   assert.equal(newsText(g.news.at(-1), g), 'P3 was shot.');
 });
 

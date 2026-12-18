@@ -29,7 +29,7 @@ export const ROLES = {
   // Group B: classic
   hunter: {
     name: 'Hunter', icon: '🏹', team: 'village', group: 'B', weight: 3, max: 4,
-    desc: 'When you die, for any reason, you shoot one player and they die too.',
+    desc: 'Each night, aim at one player. When you die, for any reason, the player you are aiming at dies with you. You can change your aim every night.',
   },
   witch: {
     name: 'Witch', icon: '🧪', team: 'village', group: 'B', weight: 4, max: 4,

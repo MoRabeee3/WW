@@ -284,6 +284,10 @@ function actionView(id, submit, emptyLabel = 'Continue', actor = null) {
   }
   const doctorSelfUsed = actor ? actor.selfUsed : R.holders(g, 'doctor').some((d) => d.selfUsed);
   if (id === 'doctor') extra.push(h('p', { class: 'hint' }, doctorSelfUsed ? 'You have already protected yourself once, so you can\'t pick yourself again.' : 'You can protect yourself, but only once per game.'));
+  if (id === 'hunter') {
+    const aims = (actor ? [actor] : R.holders(g, 'hunter')).map((x) => x.aim).filter((x) => x != null && R.player(g, x).alive);
+    if (aims.length) extra.push(h('p', { class: 'hint' }, `You are aiming at ${names(aims)}. Pick again to keep or change.`));
+  }
   if (id === 'harlot') extra.push(h('p', { class: 'hint' }, 'If the player you visit is a werewolf or the Serial Killer, or is killed tonight, you die.'));
   if (id === 'fox') extra.push(h('p', { class: 'hint' }, 'You check the player you pick and the living players on either side of them.'));
 
@@ -601,17 +605,6 @@ function pending(s) {
     return [header(who, { menu: false, sub: 'Private message' }), h('div', { class: 'content' },
       h('ul', { class: 'news' }, ...(p.notes || []).map((n) => h('li', {}, noteText(n))))),
     footer(button('Got it', () => done(null), 'primary'))];
-  }
-
-  if (item.type === 'hunter') {
-    let chosen = null;
-    const confirm = button('Shoot', () => done(chosen), 'danger');
-    confirm.disabled = true;
-    return [header(who, { menu: false, sub: 'You have died' }), h('div', { class: 'content' },
-      h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, ROLES.hunter.icon)),
-      h('p', { class: 'prompt' }, 'You were the Hunter. Take one last shot.'),
-      playerPicker({ options: R.pendingTargets(g, item), count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } })),
-    footer(button('Hold fire', () => done(null)), confirm)];
   }
 
   return [header(who, { menu: false, sub: 'You have died' }), h('div', { class: 'center-stage' },

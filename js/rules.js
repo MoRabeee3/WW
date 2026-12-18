@@ -148,6 +148,7 @@ export const STEPS = {
   bodyguard: { inGame: (g) => inDeck(g, 'bodyguard'), active: (g) => !!livingWith(g, 'bodyguard') },
   toughguy: { inGame: (g) => inDeck(g, 'toughguy'), active: (g) => !!livingWith(g, 'toughguy') },
   doctor: { inGame: (g) => inDeck(g, 'doctor'), active: (g) => !!livingWith(g, 'doctor') },
+  hunter: { inGame: (g) => inDeck(g, 'hunter'), active: (g) => !!livingWith(g, 'hunter') },
   harlot: { inGame: (g) => inDeck(g, 'harlot'), active: (g) => !!livingWith(g, 'harlot') },
   seer: {
     inGame: (g) => inDeck(g, 'seer') || inDeck(g, 'apprenticeseer'),
@@ -226,6 +227,8 @@ export function stepTargets(g, id, actor = null) {
       return { count: 1, options: alive.filter((p) => (actor ? p.id !== actor.id || !actor.selfUsed : !(p.role === 'doctor' && p.selfUsed))) };
     case 'toughguy':
       return { count: 1, options: alive };
+    case 'hunter':
+      return { count: 1, options: alive.filter(notSelf('hunter')) };
     case 'harlot':
       return { count: 1, options: alive.filter(notSelf('harlot')) };
     case 'auraseer':
@@ -334,6 +337,10 @@ export function applyStep(g, id, payload = {}, actor = null) {
       if (by && t[0] != null) push('visits', { by: by.id, target: t[0] });
       return null;
     }
+    case 'hunter':
+      // The aim holds until the Hunter changes it on a later night.
+      if (t[0] != null) for (const hu of actors('hunter')) hu.aim = t[0];
+      return null;
     case 'auraseer': {
       const p = player(g, t[0]);
       return { aura: auraOf(p) };
@@ -442,6 +449,7 @@ export function playerSteps(g, p) {
   if (p.role === 'bodyguard') steps.push('bodyguard');
   if (p.role === 'toughguy') steps.push('toughguy');
   if (p.role === 'doctor') steps.push('doctor');
+  if (p.role === 'hunter') steps.push('hunter');
   if (p.role === 'harlot') steps.push('harlot');
   if (isSeer(p)) steps.push('seer');
   if (p.role === 'auraseer') steps.push('auraseer');
@@ -688,7 +696,9 @@ export function killPlayers(g, list) {
       if (w && !g.knightTargets.includes(w.id)) g.knightTargets.push(w.id);
     }
     // Every dead player gets a private last turn, so the Hunter's shot looks like any other death.
-    const last = p.role === 'hunter' ? 'hunter' : p.role === 'juniorwolf' ? 'junior' : 'farewell';
+    // The Hunter's aim dies with them.
+    if (p.role === 'hunter' && p.aim != null && player(g, p.aim).alive) queue.push({ id: p.aim, cause: 'hunter' });
+    const last = p.role === 'juniorwolf' ? 'junior' : 'farewell';
     g.pending = g.pending.filter((x) => !(x.type === 'note' && x.id === p.id));
     g.pending.push({ type: last, id: p.id });
     if (g.mayorId === p.id) g.pending.push({ type: 'mayor', id: p.id });
@@ -723,9 +733,6 @@ export function killPlayers(g, list) {
 export function resolvePending(g, targetId) {
   const item = g.pending.shift();
   if (!item) return;
-  if (item.type === 'hunter' && targetId != null) {
-    killPlayers(g, [{ id: targetId, cause: 'hunter' }]);
-  }
   if (item.type === 'junior' && targetId != null) {
     killPlayers(g, [{ id: targetId, cause: 'junior' }]);
   }
