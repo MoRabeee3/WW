@@ -85,7 +85,7 @@ function openMenu() {
   const list = h('ul', { class: 'status-list' }, ...g.players.map((p) => h('li', { class: p.alive ? '' : 'dead' },
     h('span', { class: 'name' }, p.name),
     h('small', {}, [
-      p.alive ? 'Alive' : `Dead${g.settings.revealRoles ? `, ${ROLES[p.origRole || p.role].name}` : ''}`,
+      p.alive ? 'Alive' : 'Dead',
       ...statusBadges(p),
     ].join(' · ')))));
   const content = h('div', {},
@@ -450,7 +450,7 @@ function endNight() {
   R.resolveNight(g);
   narrator.chime('morning');
   narrator.say(SAY.morning);
-  g.news.forEach((n) => narrator.say(newsText(n, g, g.settings.revealRoles)));
+  g.news.forEach((n) => narrator.say(newsText(n, g)));
   setStage({ type: 'news', title: `Morning of day ${g.day}`, next: 'day' });
 }
 
@@ -460,7 +460,7 @@ function news(s) {
   return [
     header(s.title),
     h('div', { class: 'content' },
-      h('ul', { class: 'news' }, ...g.news.map((n) => h('li', { class: `news-${n.type}` }, newsText(n, g, g.settings.revealRoles))))),
+      h('ul', { class: 'news' }, ...g.news.map((n) => h('li', { class: `news-${n.type}` }, newsText(n, g))))),
     footer(button('Continue', () => continueFlow(s.next), 'primary')),
   ];
 }
@@ -475,31 +475,64 @@ function continueFlow(next) {
   return setStage({ type: 'nightIntro' });
 }
 
+// After deaths, each dead player takes the phone in private, one by one. A Hunter shoots;
+// everyone else just says goodbye. From the outside every death looks the same.
 function pending(s) {
   const item = g.pending[0];
   const who = name(item.id);
-  const options = R.pendingTargets(g, item);
-  let chosen = null;
-  const confirm = button('Confirm', () => {
+
+  if (item.type === 'mayor') {
+    let chosen = null;
+    const confirm = button('Confirm', () => {
+      g.news = [];
+      R.resolvePending(g, chosen);
+      g.news.forEach((n) => narrator.say(newsText(n, g)));
+      if (g.news.length) setStage({ type: 'news', title: 'New Mayor', next: s.next });
+      else continueFlow(s.next);
+    }, 'primary');
+    confirm.disabled = true;
+    return [header('The Mayor'), h('div', { class: 'content' },
+      h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, '🎖️')),
+      h('p', { class: 'prompt' }, `${who} was the Mayor. ${who}, pick the next Mayor.`),
+      playerPicker({ options: R.pendingTargets(g, item), count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } })),
+    footer(button('No new Mayor', () => { g.news = []; R.resolvePending(g, null); continueFlow(s.next); }), confirm)];
+  }
+
+  if (!s.open) {
+    return [
+      header('Last words'),
+      h('div', { class: 'center-stage' },
+        h('p', { class: 'big-label' }, 'Pass the phone to'),
+        h('p', { class: 'big-name' }, who),
+        h('p', { class: 'hint' }, 'Every player who dies takes the phone once, alone. Nobody else should look.')),
+      footer(button(`I am ${who}`, () => setStage({ ...s, open: true }), 'primary')),
+    ];
+  }
+
+  const done = (target) => {
     g.news = [];
-    R.resolvePending(g, chosen);
-    g.news.forEach((n) => narrator.say(newsText(n, g, g.settings.revealRoles)));
-    if (g.news.length) setStage({ type: 'news', title: item.type === 'hunter' ? 'The Hunter shoots' : 'New Mayor', next: s.next });
+    R.resolvePending(g, target);
+    g.news.forEach((n) => narrator.say(newsText(n, g)));
+    if (g.news.length) setStage({ type: 'news', title: 'News', next: s.next });
     else continueFlow(s.next);
-  }, 'primary');
-  confirm.disabled = true;
-  const picker = playerPicker({ options, count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } });
+  };
 
   if (item.type === 'hunter') {
-    narrator.say(`${who} was the Hunter, and takes one last shot.`);
-    return [header('The Hunter'), h('div', { class: 'content' },
+    let chosen = null;
+    const confirm = button('Shoot', () => done(chosen), 'danger');
+    confirm.disabled = true;
+    return [header(who, { menu: false, sub: 'You have died' }), h('div', { class: 'content' },
       h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, ROLES.hunter.icon)),
-      h('p', { class: 'prompt' }, `${who} was the Hunter. ${who}, pick who you shoot.`), picker), footer(confirm)];
+      h('p', { class: 'prompt' }, 'You were the Hunter. Take one last shot.'),
+      playerPicker({ options: R.pendingTargets(g, item), count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } })),
+    footer(button('Hold fire', () => done(null)), confirm)];
   }
-  return [header('The Mayor'), h('div', { class: 'content' },
-    h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, '🎖️')),
-    h('p', { class: 'prompt' }, `${who} was the Mayor. ${who}, pick the next Mayor.`), picker),
-  footer(button('No new Mayor', () => { g.news = []; R.resolvePending(g, null); continueFlow(s.next); }), confirm)];
+
+  return [header(who, { menu: false, sub: 'You have died' }), h('div', { class: 'center-stage' },
+    h('div', { class: 'step-icon' }, '🪦'),
+    h('p', { class: 'big-label' }, 'You are out of the game.'),
+    h('p', { class: 'hint' }, 'Keep your role secret and stay quiet until the game ends. Pass the phone back.')),
+  footer(button('Got it', () => done(null), 'primary'))];
 }
 
 // ---------- day ----------
@@ -634,7 +667,7 @@ function voteResult(s) {
 
 function finishVote(out) {
   R.eliminate(g, out);
-  g.news.forEach((n) => narrator.say(newsText(n, g, g.settings.revealRoles)));
+  g.news.forEach((n) => narrator.say(newsText(n, g)));
   setStage({ type: 'news', title: `Day ${g.day}: the vote`, next: 'night' });
 }
 

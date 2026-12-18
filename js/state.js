@@ -8,7 +8,7 @@ const DEFAULT_PREFS = {
   roleCounts: null,
   setupMode: 'fixed',
   pool: ['werewolf', 'villager', 'seer', 'doctor', 'hunter', 'witch'],
-  settings: { revealRoles: true, electMayor: false, timerMinutes: 3, narration: true, nightStyle: 'pass' },
+  settings: { electMayor: false, timerMinutes: 3, narration: true, nightStyle: 'pass' },
 };
 
 function read(key) {

@@ -189,7 +189,8 @@ test('mayor hands over the title on death', () => {
   const g = make(['werewolf', 'villager', 'villager', 'villager', 'villager', 'villager']);
   R.electMayor(g, 2);
   night(g, { wolves: t(2) });
-  assert.deepEqual(g.pending, [{ type: 'mayor', id: 2 }]);
+  assert.deepEqual(g.pending, [{ type: 'farewell', id: 2 }, { type: 'mayor', id: 2 }]);
+  R.resolvePending(g, null);
   R.resolvePending(g, 3);
   assert.equal(g.mayorId, 3);
 });
@@ -652,4 +653,26 @@ test('random pool games in pass mode always end', () => {
     }
     assert.ok(g.winner, `pool game did not end: ${JSON.stringify(R.living(g).map((p) => p.role))}`);
   }
+});
+
+test('every death gets a private last turn, the Hunter included', () => {
+  const g = make(['werewolf', 'hunter', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(2) });
+  assert.deepEqual(g.pending, [{ type: 'farewell', id: 2 }]);
+  R.resolvePending(g, 4);
+  assert.equal(alive(g, 4), true, 'a farewell does not shoot');
+  R.eliminate(g, 1);
+  assert.deepEqual(g.pending, [{ type: 'hunter', id: 1 }]);
+});
+
+test('death news never names the role', async () => {
+  const { newsText } = await import('../js/text.js');
+  const g = make(['werewolf', 'seer', 'hunter', 'villager', 'villager', 'villager']);
+  night(g, { wolves: t(1) });
+  const line = newsText(g.news[0], g);
+  assert.ok(!/Seer/.test(line), line);
+  R.resolvePending(g, null);
+  R.eliminate(g, 2);
+  R.resolvePending(g, 3);
+  assert.equal(newsText(g.news.at(-1), g), 'P3 was shot.');
 });

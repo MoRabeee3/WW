@@ -255,8 +255,6 @@ export function settingsScreen(root, nav) {
         toggle('Spoken narration', settings.narration, (v) => { settings.narration = v; save(); },
           narrator.supported() ? 'The phone reads the night out loud.' : 'This browser cannot speak.'),
         button('Test the voice', () => { narrator.setEnabled(true); narrator.unlock(); narrator.say('Night falls. Everyone, close your eyes.'); }, 'small'),
-        toggle('Show roles of dead players', settings.revealRoles, (v) => { settings.revealRoles = v; save(); },
-          'When someone dies, everyone sees what they were.'),
         h('label', { class: 'row' }, h('span', { class: 'row-main' }, h('span', {}, 'Discussion timer'), h('small', {}, 'A countdown during the day.')), timer)),
       h('p', { class: 'hint' }, 'Tip: in Safari, tap Share, then Add to Home Screen. The game then opens full screen and works without internet.')),
   );

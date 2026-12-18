@@ -48,11 +48,10 @@ export const SAY = {
 const NIGHT_CAUSES = ['wolves', 'bigbadwolf', 'whitewolf', 'serialkiller', 'poison', 'knight', 'bodyguard'];
 
 // One morning or vote event as a sentence.
-export function newsText(n, g, reveal) {
+export function newsText(n, g) {
   const p = n.id != null ? g.players.find((x) => x.id === n.id) : null;
-  const role = p ? ROLES[p.origRole || p.role] : null;
-  const article = role && (role.max !== 1) ? 'a' : 'the';
-  const was = p && reveal ? ` They were ${article} ${role.name}${p.origRole ? ', turned werewolf' : ''}.` : '';
+  // Roles of dead players stay secret until the game is over.
+  const was = '';
   switch (n.type) {
     case 'quiet': return 'Nobody died last night.';
     case 'growl': return 'The bear growls. A werewolf sits next to the Bear Tamer.';
@@ -63,7 +62,7 @@ export function newsText(n, g, reveal) {
     case 'newMayor': return `${p.name} is the new Mayor.`;
     case 'death':
       if (n.cause === 'grief') return `${p.name} died of a broken heart.${was}`;
-      if (n.cause === 'hunter') return `The Hunter shot ${p.name}.${was}`;
+      if (n.cause === 'hunter') return `${p.name} was shot.${was}`;
       if (n.cause === 'vote') return `The village voted out ${p.name}.${was}`;
       if (NIGHT_CAUSES.includes(n.cause)) return `${p.name} was found dead.${was}`;
       return `${p.name} died.${was}`;

@@ -95,7 +95,7 @@ export function createGame({ names, roleCounts, deck: given, pool = null, settin
     players,
     deck: [...deck],
     pool,
-    settings: { revealRoles: true, electMayor: false, timerMinutes: 3, narration: true, nightStyle: 'pass', ...settings },
+    settings: { electMayor: false, timerMinutes: 3, narration: true, nightStyle: 'pass', ...settings },
     phase: 'reveal',
     night: 0,
     day: 0,
@@ -533,7 +533,8 @@ export function killPlayers(g, list) {
       const w = firstWolfClockwise(g, p.id);
       if (w && !g.knightTargets.includes(w.id)) g.knightTargets.push(w.id);
     }
-    if (p.role === 'hunter') g.pending.push({ type: 'hunter', id: p.id });
+    // Every dead player gets a private last turn, so the Hunter's shot looks like any other death.
+    g.pending.push({ type: p.role === 'hunter' ? 'hunter' : 'farewell', id: p.id });
     if (g.mayorId === p.id) g.pending.push({ type: 'mayor', id: p.id });
     if (isSeer(p)) {
       const appr = living(g).find((x) => x.role === 'apprenticeseer' && !x.promoted);
