@@ -36,7 +36,11 @@ export function updatePrefs(change) {
 
 export function loadGame() {
   const g = read(GAME_KEY);
-  return g && g.version === 1 && g.phase !== 'over' ? g : null;
+  if (!g || g.version !== 1 || g.phase === 'over') return null;
+  // Games saved by older versions.
+  if (!Array.isArray(g.silenced)) g.silenced = g.silenced == null ? [] : [g.silenced];
+  if (!Array.isArray(g.knightTargets)) g.knightTargets = g.knightTarget != null ? [g.knightTarget] : [];
+  return g;
 }
 
 export function saveGame(g) {

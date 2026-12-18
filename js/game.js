@@ -74,7 +74,7 @@ document.addEventListener('visibilitychange', () => {
 function statusBadges(p) {
   const b = [];
   if (g.mayorId === p.id) b.push('🎖️ Mayor');
-  if (g.silenced === p.id) b.push('🤫 Silenced');
+  if ((g.silenced || []).includes(p.id)) b.push('🤫 Silenced');
   if (p.idiotRevealed) b.push('🤪 Village Idiot, no vote');
   if (p.princeUsed) b.push('🤴 Prince');
   return b;
@@ -243,9 +243,9 @@ function infoList(players, showRoles = false) {
 }
 
 // A pick-a-player action. submit(payload) is called on confirm.
-function actionView(id, submit, emptyLabel = 'Continue') {
+function actionView(id, submit, emptyLabel = 'Continue', actor = null) {
   const txt = STEP_TEXT[id];
-  const tg = R.stepTargets(g, id);
+  const tg = R.stepTargets(g, id, actor);
   let chosen = [];
   let convert = false;
   const confirm = button('Confirm', () => submit({ targets: chosen, convert }), 'primary');
@@ -261,7 +261,8 @@ function actionView(id, submit, emptyLabel = 'Continue') {
         'Works once per game. If the victim is protected, nothing happens.'));
     }
   }
-  if (id === 'doctor' && g.lastProtect != null) extra.push(h('p', { class: 'hint' }, `Last night you protected ${name(g.lastProtect)}, so you can't pick them again.`));
+  const last = actor ? actor.lastProtect : g.lastProtect;
+  if (id === 'doctor' && last != null && R.player(g, last).alive) extra.push(h('p', { class: 'hint' }, `Last night you protected ${name(last)}, so you can't pick them again.`));
   if (id === 'fox') extra.push(h('p', { class: 'hint' }, 'You check the player you pick and the living players on either side of them.'));
 
   if (!tg.options.length || tg.count === 0) {
@@ -381,7 +382,7 @@ function turnSubmit(s, p, id, payload = {}) {
   let res = null;
   if (id === 'wolfvote') R.applyWolfVote(g, p.id, payload.targets || [], payload.convert);
   else if (id === 'turned') R.markTurned(g, p);
-  else if (!['lovers', 'masons', 'minion', 'suspect'].includes(id)) res = R.applyStep(g, id, payload);
+  else if (!['lovers', 'masons', 'minion', 'suspect'].includes(id)) res = R.applyStep(g, id, payload, p);
   if (res) return setStage({ ...s, result: { ...res, id, target: payload.targets?.[0] } });
   save();
   advanceTurn(s);
@@ -438,9 +439,9 @@ function turnStepView(s, p, id) {
       return [h('div', { class: 'content' }, h('p', { class: 'prompt' }, tg.count === 2 ? 'Vote for two victims.' : 'Vote for a victim.'), ...extra, picker), footer(ok)];
     }
     case 'witch':
-      return witchView(R.witchTurnInfo(g), submit, 'Confirm');
+      return witchView(R.witchTurnInfo(g, p), submit, 'Confirm');
     default:
-      return actionView(id, submit, 'Continue');
+      return actionView(id, submit, 'Continue', p);
   }
 }
 

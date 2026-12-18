@@ -224,7 +224,7 @@ test('fox finds wolves among neighbors and loses power on a miss', () => {
 test('knight kills the first wolf clockwise the next night', () => {
   const g = make(['villager', 'knight', 'villager', 'werewolf', 'werewolf', 'villager', 'villager', 'villager']);
   night(g, { wolves: t(1) });
-  assert.equal(g.knightTarget, 3);
+  assert.deepEqual(g.knightTargets, [3]);
   night(g, { wolves: t(0) });
   assert.equal(alive(g, 3), false);
   assert.equal(alive(g, 4), true);
@@ -258,10 +258,10 @@ test('apprentice seer takes over', () => {
 test('spellcaster silences a player for the day', () => {
   const g = make(['werewolf', 'spellcaster', 'villager', 'villager', 'villager', 'villager']);
   night(g, { spellcaster: t(2), wolves: t(3) });
-  assert.equal(g.silenced, 2);
+  assert.deepEqual(g.silenced, [2]);
   assert.equal(R.canVote(g, R.player(g, 2)), false);
   R.startNight(g);
-  assert.equal(g.silenced, null);
+  assert.deepEqual(g.silenced, []);
 });
 
 // ---------- group D ----------
@@ -422,7 +422,7 @@ test('a full random game always ends', () => {
 
 import { randomDeck, validatePool, PACK_ROLES } from '../js/roles.js';
 
-test('random deck from a pool is valid and stays inside the pool', () => {
+test('random deck: right size, has a wolf and a non-wolf, stays in the pool', () => {
   let seed = 3;
   const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const pools = [
@@ -437,9 +437,7 @@ test('random deck from a pool is valid and stays inside the pool', () => {
         assert.equal(deck.length, n);
         assert.ok(deck.some((id) => PACK_ROLES.includes(id)), 'has a wolf');
         assert.ok(deck.every((id) => pool.includes(id) || id === 'villager'), 'inside pool');
-        const masons = deck.filter((id) => id === 'mason').length;
-        assert.ok([0, 2, 3].includes(masons));
-        for (const id of new Set(deck)) if (ROLES[id].max === 1) assert.equal(deck.filter((x) => x === id).length, 1, id);
+        assert.ok(deck.some((id) => !['werewolf', 'wolfcub', 'bigbadwolf', 'alphawolf', 'whitewolf'].includes(id)), 'has a non-wolf');
       }
     }
   }
@@ -490,7 +488,7 @@ test('witch can save the victim blindly before the wolves decide', () => {
   R.applyWolfVote(g, 2, [3]);
   R.resolveNight(g);
   assert.equal(alive(g, 3), true);
-  assert.equal(g.witchHeal, false);
+  assert.equal(R.player(g, 1).healUsed, true);
 });
 
 test('a turned player is told once', () => {
@@ -513,4 +511,122 @@ test('wolf cub revenge in pass mode takes the top two', () => {
   R.applyWolfVote(g, 1, [3, 4]);
   assert.equal(g.actions.wolves.length, 2);
   assert.ok(g.actions.wolves.includes(3));
+});
+
+test('random deck can repeat roles and ignores player count', () => {
+  let seed = 11;
+  const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const deck = randomDeck(['werewolf', 'seer', 'doctor'], 8, rng);
+    seen.add(deck.filter((x) => x === 'seer').length);
+    seen.add(`w${deck.filter((x) => x === 'werewolf').length}`);
+  }
+  assert.ok(seen.has(3), 'three seers happen');
+  assert.ok(seen.has('w4') || seen.has('w5'), 'wolf count is not tied to player count');
+  assert.equal(randomDeck(['werewolf'], 5, rng).filter((x) => x === 'werewolf').length, 4);
+});
+
+// ---------- repeated roles ----------
+
+test('two doctors protect two players, each with their own memory', () => {
+  const g = make(['werewolf', 'werewolf', 'doctor', 'doctor', 'villager', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  R.applyStep(g, 'doctor', t(4), R.player(g, 2));
+  R.applyStep(g, 'doctor', t(5), R.player(g, 3));
+  R.applyWolfVote(g, 0, [4]);
+  R.applyWolfVote(g, 1, [4]);
+  R.resolveNight(g);
+  assert.equal(alive(g, 4), true);
+  R.startNight(g);
+  const opts = (d) => R.stepTargets(g, 'doctor', R.player(g, d)).options.map((p) => p.id);
+  assert.ok(!opts(2).includes(4) && opts(2).includes(5));
+  assert.ok(!opts(3).includes(5) && opts(3).includes(4));
+});
+
+test('two witches each have their own potions', () => {
+  const g = make(['werewolf', 'witch', 'witch', 'villager', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  R.applyStep(g, 'witch', { poison: 3 }, R.player(g, 1));
+  R.applyStep(g, 'witch', { poison: 4 }, R.player(g, 2));
+  R.applyWolfVote(g, 0, [5]);
+  R.resolveNight(g);
+  assert.equal(alive(g, 3), false);
+  assert.equal(alive(g, 4), false);
+  assert.equal(alive(g, 5), false);
+  R.startNight(g);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 1)), ['witch'], 'heal left');
+  assert.equal(R.witchTurnInfo(g, R.player(g, 1)).canPoison, false);
+});
+
+test('two spellcasters silence two players', () => {
+  const g = make(['werewolf', 'spellcaster', 'spellcaster', 'villager', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  R.applyStep(g, 'spellcaster', t(3), R.player(g, 1));
+  R.applyStep(g, 'spellcaster', t(4), R.player(g, 2));
+  R.applyWolfVote(g, 0, [5]);
+  R.resolveNight(g);
+  assert.deepEqual(g.silenced.sort(), [3, 4]);
+  assert.equal(R.voters(g).length, 4);
+});
+
+test('second cupid gets no arrows once lovers exist', () => {
+  const g = make(['werewolf', 'cupid', 'cupid', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  R.applyStep(g, 'cupid', t(3, 4), R.player(g, 1));
+  assert.deepEqual(R.playerSteps(g, R.player(g, 2)), ['suspect']);
+});
+
+test('two serial killers win together at the end', () => {
+  const g = make(['werewolf', 'serialkiller', 'serialkiller', 'villager', 'villager']);
+  R.killPlayers(g, [0, 3, 4].map((id) => ({ id, cause: 'vote' })));
+  assert.equal(R.checkWin(g).winner, 'serialkiller');
+  assert.deepEqual(R.checkWin(g).ids, [1, 2]);
+});
+
+test('random pool games in pass mode always end', () => {
+  let seed = 99;
+  const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const pickR = (list) => list[Math.floor(rng() * list.length)];
+  const pool = Object.keys(ROLES);
+  for (let run = 0; run < 400; run++) {
+    const n = 5 + Math.floor(rng() * 14);
+    const names = Array.from({ length: n }, (_, i) => `P${i}`);
+    const g = R.createGame({ names, deck: randomDeck(pool, n, rng), pool, rng });
+    let guard = 0;
+    while (!R.finishIfWon(g) && guard++ < 80) {
+      R.startNight(g);
+      for (const id of R.turnOrder(g)) {
+        const p = R.player(g, id);
+        for (const step of R.playerSteps(g, p)) {
+          if (step === 'wolfvote') {
+            const tg = R.stepTargets(g, 'wolves');
+            const opts = [...tg.options];
+            const targets = [];
+            for (let k = 0; k < tg.count && opts.length; k++) targets.push(opts.splice(Math.floor(rng() * opts.length), 1)[0].id);
+            R.applyWolfVote(g, p.id, targets, rng() < 0.3, rng);
+          } else if (step === 'witch') {
+            const info = R.witchTurnInfo(g, p);
+            R.applyStep(g, 'witch', { heal: info.canHeal && rng() < 0.5 ? 'pack' : null, poison: info.canPoison && rng() < 0.3 ? pickR(info.poisonOptions)?.id ?? null : null }, p);
+          } else if (step === 'turned') R.markTurned(g, p);
+          else if (!['lovers', 'masons', 'minion', 'suspect'].includes(step)) {
+            const tg = R.stepTargets(g, step, p);
+            const opts = [...(tg?.options || [])];
+            const targets = [];
+            for (let k = 0; k < (tg?.count || 0) && opts.length; k++) targets.push(opts.splice(Math.floor(rng() * opts.length), 1)[0].id);
+            if (targets.length || !tg) R.applyStep(g, step, { targets }, p);
+          }
+        }
+      }
+      R.finalizeWolves(g, rng);
+      R.resolveNight(g);
+      while (g.pending.length) R.resolvePending(g, pickR(R.living(g))?.id ?? null);
+      if (R.finishIfWon(g)) break;
+      const votes = {};
+      for (const v of R.voters(g)) votes[v.id] = pickR(R.living(g)).id;
+      R.eliminate(g, R.countVotes(g, votes).out);
+      while (g.pending.length) R.resolvePending(g, pickR(R.living(g))?.id ?? null);
+    }
+    assert.ok(g.winner, `pool game did not end: ${JSON.stringify(R.living(g).map((p) => p.role))}`);
+  }
 });

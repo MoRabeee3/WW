@@ -170,7 +170,7 @@ export function roles(root, nav) {
         h('div', {}, h('strong', {}, pool.length), ' roles in pool'),
         h('div', {}, h('strong', {}, '?'), ' secret mix'));
       meter.style.display = 'none';
-      hint.textContent = 'Pick the roles that may appear. The phone deals a fair random mix from the pool. Nobody, not even you, is told which roles are in the game or how many of each. Some pooled roles will be left out.';
+      hint.textContent = 'Pick the roles that may appear. Each player gets a random role from the pool, so a role can come up several times or not at all. Nobody, not even you, is told which roles are in the game or how many of each.';
       list = validatePool(pool, n);
     } else {
       const special = Object.entries(counts).reduce((sum, [, v]) => sum + v, 0);

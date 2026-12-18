@@ -11,7 +11,7 @@ All 15 steps are done. The game is live at https://morabeee3.github.io/ww/ (GitH
 
 ### Added after launch
 
-- Random role pool: the host picks which roles may appear; the phone deals a fair random mix and keeps it secret. In called-roles mode every pooled role is called at night, so the night order gives nothing away.
+- Random role pool: the host picks which roles may appear; each seat draws a random role from the pool, so roles can repeat and the wolf count is not tied to the player count. The only fixes: at least one werewolf and at least one non-wolf. The mix is kept secret. Every role works when dealt more than once: each holder acts on their own turn (two Doctors protect two players, each Witch has her own potions); in called-roles mode the holders wake together and act as one. In called-roles mode every pooled role is called at night, so the night order gives nothing away.
 - Pass-the-phone nights (now the default): each living player takes the phone in turn and acts right away. Wolves vote one by one and see earlier votes; most votes wins, ties are random. The Witch sees the victim if the wolves have all voted already; otherwise she can choose to save "tonight's victim, whoever it is". Players with no power pick a suspect so every turn looks alike.
 - The back button and the iPhone swipe-back gesture work on every screen.
 

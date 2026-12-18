@@ -17,6 +17,8 @@ export function shuffle(list, rng = Math.random) {
 export const player = (g, id) => g.players.find((p) => p.id === id);
 export const living = (g) => g.players.filter((p) => p.alive);
 export const livingWith = (g, role) => g.players.find((p) => p.alive && p.role === role);
+// A role can be dealt more than once in random-pool games, so most rules work on every holder.
+export const holders = (g, role) => g.players.filter((p) => p.alive && p.role === role);
 // In random-pool games every role in the pool is called at night (as a fake turn if nobody
 // has it), so the night order gives nothing away.
 export const inDeck = (g, role) => (g.pool || g.deck).includes(role);
@@ -102,16 +104,13 @@ export function createGame({ names, roleCounts, deck: given, pool = null, settin
     stepIndex: 0,
     actions: {},
     lovers: [],
-    wildModel: null,
     mayorId: null,
-    silenced: null,
+    silenced: [],
     lastProtect: null,
-    witchHeal: true,
-    witchPoison: true,
     alphaUsed: false,
     wolfDied: false,
     wolfCubRevenge: false,
-    knightTarget: null,
+    knightTargets: [],
     cult: [],
     charmed: [],
     newWolves: [],
@@ -141,7 +140,7 @@ export const STEPS = {
     inGame: (g) => inDeck(g, 'seer') || inDeck(g, 'apprenticeseer'),
     active: (g) => living(g).some(isSeer),
   },
-  fox: { inGame: (g) => inDeck(g, 'fox'), active: (g) => { const f = livingWith(g, 'fox'); return !!f && !f.foxLost; } },
+  fox: { inGame: (g) => inDeck(g, 'fox'), active: (g) => holders(g, 'fox').some((f) => !f.foxLost) },
   sorceress: { inGame: (g) => inDeck(g, 'sorceress'), active: (g) => !!livingWith(g, 'sorceress') },
   spellcaster: { inGame: (g) => inDeck(g, 'spellcaster'), active: (g) => !!livingWith(g, 'spellcaster') },
   newwolves: {
@@ -159,7 +158,7 @@ export const STEPS = {
   },
   witch: {
     inGame: (g) => inDeck(g, 'witch'),
-    active: (g) => !!livingWith(g, 'witch') && (g.witchHeal || g.witchPoison),
+    active: (g) => holders(g, 'witch').some((w) => !w.healUsed || !w.poisonUsed),
   },
   serialkiller: { inGame: (g) => inDeck(g, 'serialkiller'), active: (g) => !!livingWith(g, 'serialkiller') },
   cultleader: { inGame: (g) => inDeck(g, 'cultleader'), active: (g) => !!livingWith(g, 'cultleader') },
@@ -180,7 +179,7 @@ export function startNight(g) {
   g.phase = 'night';
   g.night += 1;
   g.actions = {};
-  g.silenced = null;
+  g.silenced = [];
   g.news = [];
   g.nightSteps = buildNightSteps(g);
   g.stepIndex = 0;
@@ -190,27 +189,30 @@ export function isStepActive(g, id) {
   return STEPS[id].active(g);
 }
 
-// Who the acting player may pick, and how many.
-export function stepTargets(g, id) {
+// Who the acting player may pick, and how many. actor is the player acting on their own
+// turn (pass-the-phone nights). Without it, everyone holding the role acts as one group.
+export function stepTargets(g, id, actor = null) {
   const alive = living(g);
-  const actor = (role) => livingWith(g, role);
+  const notSelf = (role) => (p) => (actor ? p.id !== actor.id : p.role !== role);
   switch (id) {
     case 'cupid':
       return { count: 2, options: alive };
     case 'wildchild':
-      return { count: 1, options: alive.filter((p) => p.role !== 'wildchild') };
+      return { count: 1, options: alive.filter(notSelf('wildchild')) };
     case 'bodyguard':
-      return { count: 1, options: alive.filter((p) => p.id !== actor('bodyguard').id) };
-    case 'doctor':
-      return { count: 1, options: alive.filter((p) => p.id !== g.lastProtect) };
+      return { count: 1, options: alive.filter(notSelf('bodyguard')) };
+    case 'doctor': {
+      const last = actor ? actor.lastProtect : g.lastProtect;
+      return { count: 1, options: alive.filter((p) => p.id !== last) };
+    }
     case 'seer':
       return { count: 1, options: alive.filter((p) => !isSeer(p)) };
     case 'fox':
-      return { count: 1, options: alive.filter((p) => p.role !== 'fox') };
+      return { count: 1, options: alive.filter(notSelf('fox')) };
     case 'sorceress':
-      return { count: 1, options: alive.filter((p) => p.role !== 'sorceress') };
+      return { count: 1, options: alive.filter(notSelf('sorceress')) };
     case 'spellcaster':
-      return { count: 1, options: alive.filter((p) => p.role !== 'spellcaster') };
+      return { count: 1, options: alive.filter(notSelf('spellcaster')) };
     case 'wolves': {
       const options = alive.filter((p) => !isWolf(p));
       return { count: Math.min(g.wolfCubRevenge ? 2 : 1, options.length), options };
@@ -220,7 +222,7 @@ export function stepTargets(g, id) {
     case 'whitewolf':
       return { count: 1, optional: true, options: alive.filter((p) => isWolf(p) && p.role !== 'whitewolf') };
     case 'serialkiller':
-      return { count: 1, options: alive.filter((p) => p.role !== 'serialkiller') };
+      return { count: 1, options: alive.filter(notSelf('serialkiller')) };
     case 'cultleader':
       return { count: 1, options: alive.filter((p) => p.role !== 'cultleader' && !g.cult.includes(p.id)) };
     case 'piper': {
@@ -233,7 +235,7 @@ export function stepTargets(g, id) {
 }
 
 // Information shown to the acting player before they pick (or instead of picking).
-export function stepInfo(g, id) {
+export function stepInfo(g, id, actor = null) {
   switch (id) {
     case 'lovers':
       return { players: g.lovers.map((i) => player(g, i)) };
@@ -250,12 +252,13 @@ export function stepInfo(g, id) {
         revenge: g.wolfCubRevenge,
       };
     case 'witch': {
-      const victims = [...(g.actions.wolves || []), g.actions.bigbadwolf].filter((x) => x != null);
+      const victims = [...(g.actions.wolves || []), ...(g.actions.bigbad || [])];
+      const witches = actor ? [actor] : holders(g, 'witch');
       return {
-        victims: victims.map((i) => player(g, i)),
-        canHeal: g.witchHeal,
-        canPoison: g.witchPoison,
-        poisonOptions: living(g).filter((p) => p.role !== 'witch'),
+        victims: [...new Set(victims)].map((i) => player(g, i)),
+        canHeal: witches.some((w) => !w.healUsed),
+        canPoison: witches.some((w) => !w.poisonUsed),
+        poisonOptions: living(g).filter((p) => (actor ? p.id !== actor.id : p.role !== 'witch')),
       };
     }
     default:
@@ -264,25 +267,30 @@ export function stepInfo(g, id) {
 }
 
 // Record what a role did. Returns a result to show the player, if any.
-export function applyStep(g, id, payload = {}) {
+// actor: the player acting on their own turn. Without it, the role's holders act as a group.
+export function applyStep(g, id, payload = {}, actor = null) {
   const t = payload.targets || [];
   const a = g.actions;
+  const push = (key, v) => { if (v != null) a[key] = [...(a[key] || []), v]; };
+  const actors = (role) => (actor ? [actor] : holders(g, role));
   switch (id) {
     case 'cupid':
-      g.lovers = t.slice(0, 2);
+      if (g.lovers.length < 2 && t.length === 2) g.lovers = t.slice(0, 2);
       return null;
     case 'wildchild':
-      g.wildModel = t[0];
+      for (const w of actors('wildchild')) if (w.model == null) w.model = t[0];
       return null;
     case 'newwolves':
       g.newWolves = [];
       return null;
-    case 'bodyguard':
-      a.guard = t[0];
+    case 'bodyguard': {
+      const by = actor || holders(g, 'bodyguard')[0];
+      if (by && t[0] != null) push('guards', { by: by.id, target: t[0] });
       return null;
+    }
     case 'doctor':
-      a.protect = t[0];
-      g.lastProtect = t[0];
+      push('protects', t[0]);
+      if (actor) actor.lastProtect = t[0]; else g.lastProtect = t[0];
       return null;
     case 'seer': {
       const p = player(g, t[0]);
@@ -293,30 +301,34 @@ export function applyStep(g, id, payload = {}) {
       const p = player(g, t[0]);
       const group = [p, ...neighbors(g, p.id)];
       const found = group.some(isWolf);
-      if (!found) livingWith(g, 'fox').foxLost = true;
+      if (!found) for (const f of actors('fox')) f.foxLost = true;
       return { wolf: found, checked: group.map((x) => x.id) };
     }
     case 'sorceress':
       return { seer: isSeer(player(g, t[0])) };
     case 'spellcaster':
-      a.silence = t[0];
+      push('silences', t[0]);
       return null;
     case 'wolves':
       a.wolves = t.slice(0, g.wolfCubRevenge ? 2 : 1);
       a.convert = !!payload.convert && !!livingWith(g, 'alphawolf') && !g.alphaUsed;
       return null;
     case 'bigbadwolf':
-      a.bigbadwolf = t[0];
+      push('bigbad', t[0]);
       return null;
     case 'whitewolf':
-      a.whitewolf = t[0] ?? null;
+      push('white', t[0]);
       return null;
-    case 'witch':
-      if (payload.heal != null && g.witchHeal) { a.heal = payload.heal; g.witchHeal = false; }
-      if (payload.poison != null && g.witchPoison) { a.poison = payload.poison; g.witchPoison = false; }
+    case 'witch': {
+      const witches = actors('witch');
+      const healer = witches.find((w) => !w.healUsed);
+      const poisoner = witches.find((w) => !w.poisonUsed);
+      if (payload.heal != null && healer) { push('heals', payload.heal); healer.healUsed = true; }
+      if (payload.poison != null && poisoner) { push('poisons', payload.poison); poisoner.poisonUsed = true; }
       return null;
+    }
     case 'serialkiller':
-      a.serialkiller = t[0];
+      push('killers', t[0]);
       return null;
     case 'cultleader':
       if (t[0] != null && !g.cult.includes(t[0])) g.cult.push(t[0]);
@@ -347,8 +359,8 @@ export function playerSteps(g, p) {
   if (g.lovers.includes(p.id)) steps.push('lovers');
   if (p.role === 'mason') steps.push('masons');
   if (p.role === 'minion') steps.push('minion');
-  if (first && p.role === 'cupid') steps.push('cupid');
-  if (first && p.role === 'wildchild') steps.push('wildchild');
+  if (first && p.role === 'cupid' && g.lovers.length < 2) steps.push('cupid');
+  if (first && p.role === 'wildchild' && p.model == null) steps.push('wildchild');
   if (p.role === 'bodyguard') steps.push('bodyguard');
   if (p.role === 'doctor') steps.push('doctor');
   if (isSeer(p)) steps.push('seer');
@@ -358,7 +370,7 @@ export function playerSteps(g, p) {
   if (isWolf(p)) steps.push('wolfvote');
   if (p.role === 'bigbadwolf' && !g.wolfDied) steps.push('bigbadwolf');
   if (p.role === 'whitewolf' && STEPS.whitewolf.active(g)) steps.push('whitewolf');
-  if (p.role === 'witch' && (g.witchHeal || g.witchPoison)) steps.push('witch');
+  if (p.role === 'witch' && (!p.healUsed || !p.poisonUsed)) steps.push('witch');
   if (p.role === 'serialkiller') steps.push('serialkiller');
   if (p.role === 'cultleader') steps.push('cultleader');
   if (p.role === 'piper') steps.push('piper');
@@ -401,7 +413,7 @@ export function markTurned(g, p) {
 export function applyWolfVote(g, voterId, targets, convert = false, rng = Math.random) {
   const a = g.actions;
   a.wolfVotes = { ...(a.wolfVotes || {}), [voterId]: targets };
-  if (player(g, voterId).role === 'alphawolf') a.alphaConvert = !!convert;
+  if (player(g, voterId).role === 'alphawolf') a.alphaConvert = !!a.alphaConvert || !!convert;
   if (wolvesDecided(g)) finalizeWolves(g, rng);
 }
 
@@ -425,9 +437,9 @@ export function finalizeWolves(g, rng = Math.random) {
 
 // The Witch on her own turn. If the wolves have not finished voting, she can only choose to
 // save "tonight's victim, whoever it is".
-export function witchTurnInfo(g) {
+export function witchTurnInfo(g, actor = null) {
   const decided = !!g.actions.wolvesFinal;
-  const base = stepInfo(g, 'witch');
+  const base = stepInfo(g, 'witch', actor);
   return { ...base, decided, victims: decided ? base.victims : [] };
 }
 
@@ -441,20 +453,23 @@ export function resolveNight(g) {
 
   const attacks = [];
   for (const t of a.wolves || []) attacks.push({ target: t, source: 'wolves', convert: a.convert && (a.wolves || []).length === 1 });
-  if (a.bigbadwolf != null) attacks.push({ target: a.bigbadwolf, source: 'bigbadwolf' });
-  if (a.whitewolf != null) attacks.push({ target: a.whitewolf, source: 'whitewolf' });
-  if (a.serialkiller != null) attacks.push({ target: a.serialkiller, source: 'serialkiller' });
+  for (const t of a.bigbad || []) attacks.push({ target: t, source: 'bigbadwolf' });
+  for (const t of a.white || []) attacks.push({ target: t, source: 'whitewolf' });
+  for (const t of a.killers || []) attacks.push({ target: t, source: 'serialkiller' });
 
-  const bodyguard = livingWith(g, 'bodyguard');
-  if (a.heal === 'pack') a.heal = (a.wolves || [])[0] ?? null;
+  const protects = a.protects || [];
+  const heals = (a.heals || []).map((x) => (x === 'pack' ? (a.wolves || [])[0] : x)).filter((x) => x != null);
+  const guards = (a.guards || []).filter((x) => player(g, x.by).alive);
+  const usedGuards = new Set();
 
   for (const atk of attacks) {
     const p = player(g, atk.target);
-    if (!p || !p.alive) continue;
+    if (!p || !p.alive || deaths.some((d) => d.id === p.id)) continue;
     if (PACK_ATTACKS.includes(atk.source) && p.role === 'serialkiller') continue;
-    if (a.protect === p.id) continue;
-    if (a.heal === p.id && PACK_ATTACKS.includes(atk.source)) continue;
-    if (bodyguard && a.guard === p.id) { dies(bodyguard.id, 'bodyguard'); continue; }
+    if (protects.includes(p.id)) continue;
+    if (heals.includes(p.id) && PACK_ATTACKS.includes(atk.source)) continue;
+    const guard = guards.find((x) => x.target === p.id && !usedGuards.has(x.by));
+    if (guard) { usedGuards.add(guard.by); dies(guard.by, 'bodyguard'); continue; }
     if (PACK_ATTACKS.includes(atk.source) && p.role === 'elder' && !p.elderHit) { p.elderHit = true; continue; }
     if (atk.convert) {
       convertToWolf(g, p);
@@ -464,24 +479,23 @@ export function resolveNight(g) {
     dies(p.id, atk.source);
   }
 
-  if (a.poison != null) dies(a.poison, 'poison');
+  for (const t of a.poisons || []) dies(t, 'poison');
 
-  if (g.knightTarget != null) {
-    const w = player(g, g.knightTarget);
+  for (const id of g.knightTargets) {
+    const w = player(g, id);
     if (w.alive) dies(w.id, 'knight');
-    g.knightTarget = null;
   }
+  g.knightTargets = [];
 
   g.news = [];
   killPlayers(g, deaths);
   if (!g.news.length) g.news.push({ type: 'quiet' });
 
   // Things everyone hears in the morning.
-  const tamer = livingWith(g, 'beartamer');
-  if (tamer && neighbors(g, tamer.id).some(isWolf)) g.news.push({ type: 'growl' });
-  if (a.silence != null && player(g, a.silence).alive && livingWith(g, 'spellcaster')) {
-    g.silenced = a.silence;
-    g.news.push({ type: 'silenced', id: a.silence });
+  if (holders(g, 'beartamer').some((b) => neighbors(g, b.id).some(isWolf))) g.news.push({ type: 'growl' });
+  if (holders(g, 'spellcaster').length) {
+    g.silenced = [...new Set(a.silences || [])].filter((id) => player(g, id).alive);
+    for (const id of g.silenced) g.news.push({ type: 'silenced', id });
   }
 
   g.phase = 'day';
@@ -517,7 +531,7 @@ export function killPlayers(g, list) {
     if (p.role === 'wolfcub') g.wolfCubRevenge = true;
     if (p.role === 'knight' && PACK_ATTACKS.includes(d.cause)) {
       const w = firstWolfClockwise(g, p.id);
-      if (w) g.knightTarget = w.id;
+      if (w && !g.knightTargets.includes(w.id)) g.knightTargets.push(w.id);
     }
     if (p.role === 'hunter') g.pending.push({ type: 'hunter', id: p.id });
     if (g.mayorId === p.id) g.pending.push({ type: 'mayor', id: p.id });
@@ -529,10 +543,7 @@ export function killPlayers(g, list) {
       const other = g.lovers.find((x) => x !== p.id);
       if (player(g, other).alive) queue.push({ id: other, cause: 'grief' });
     }
-    if (g.wildModel === p.id) {
-      const wc = living(g).find((x) => x.role === 'wildchild');
-      if (wc) convertToWolf(g, wc);
-    }
+    for (const wc of holders(g, 'wildchild')) if (wc.model === p.id) convertToWolf(g, wc);
   }
   return killed;
 }
@@ -557,7 +568,7 @@ export function pendingTargets(g, item) {
 // ---------- day ----------
 
 export function canVote(g, p) {
-  return p.alive && g.silenced !== p.id && !p.idiotRevealed;
+  return p.alive && !g.silenced.includes(p.id) && !p.idiotRevealed;
 }
 
 export function voters(g) {
@@ -620,29 +631,31 @@ export function checkWin(g) {
     return { winner: 'lovers', ids: [...g.lovers] };
   }
 
-  const leader = livingWith(g, 'cultleader');
-  if (leader && alive.every((p) => p.id === leader.id || g.cult.includes(p.id))) {
-    return { winner: 'cultleader', ids: [leader.id] };
+  const leaders = holders(g, 'cultleader');
+  if (leaders.length && alive.every((p) => p.role === 'cultleader' || g.cult.includes(p.id))) {
+    return { winner: 'cultleader', ids: leaders.map((p) => p.id) };
   }
 
-  const piper = livingWith(g, 'piper');
-  if (piper && alive.every((p) => p.id === piper.id || g.charmed.includes(p.id))) {
-    return { winner: 'piper', ids: [piper.id] };
+  const pipers = holders(g, 'piper');
+  if (pipers.length && alive.every((p) => p.role === 'piper' || g.charmed.includes(p.id))) {
+    return { winner: 'piper', ids: pipers.map((p) => p.id) };
   }
 
   if (alive.length === 1 && alive[0].role === 'whitewolf') {
     return { winner: 'whitewolf', ids: [alive[0].id] };
   }
 
-  const killer = livingWith(g, 'serialkiller');
-  if (killer && alive.length <= 2) return { winner: 'serialkiller', ids: [killer.id] };
+  const killers = holders(g, 'serialkiller');
+  if (killers.length && alive.length - killers.length <= 1) {
+    return { winner: 'serialkiller', ids: killers.map((p) => p.id) };
+  }
 
   const pack = alive.filter((p) => isWolf(p) && p.role !== 'whitewolf');
   const white = alive.some((p) => p.role === 'whitewolf');
 
-  if (!pack.length && !white && !killer) return { winner: 'village', ids: ids('village') };
+  if (!pack.length && !white && !killers.length) return { winner: 'village', ids: ids('village') };
 
-  if (pack.length && !white && !killer && pack.length >= alive.length - pack.length) {
+  if (pack.length && !white && !killers.length && pack.length >= alive.length - pack.length) {
     return { winner: 'wolves', ids: ids('wolves') };
   }
 
