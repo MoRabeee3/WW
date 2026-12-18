@@ -50,7 +50,9 @@ const NIGHT_CAUSES = ['wolves', 'bigbadwolf', 'whitewolf', 'serialkiller', 'pois
 // One morning or vote event as a sentence.
 export function newsText(n, g, reveal) {
   const p = n.id != null ? g.players.find((x) => x.id === n.id) : null;
-  const was = p && reveal ? ` They were the ${ROLES[p.origRole || p.role].name}${p.origRole ? ` (turned werewolf)` : ''}.` : '';
+  const role = p ? ROLES[p.origRole || p.role] : null;
+  const article = role && (role.max !== 1) ? 'a' : 'the';
+  const was = p && reveal ? ` They were ${article} ${role.name}${p.origRole ? ', turned werewolf' : ''}.` : '';
   switch (n.type) {
     case 'quiet': return 'Nobody died last night.';
     case 'growl': return 'The bear growls. A werewolf sits next to the Bear Tamer.';

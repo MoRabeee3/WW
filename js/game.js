@@ -189,16 +189,17 @@ function step(s) {
   const txt = STEP_TEXT[s.id];
   const top = header(`Night ${g.night}`, { menu: false });
   const title = h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, txt.icon), h('h2', {}, txt.title));
+  const wakeLine = `${txt.wake.split('.')[0]}.`;
 
   if (s.fake) {
     // Nobody can act. Wait a random time so the timing gives nothing away.
     later(() => finishStep(s), 6000 + Math.random() * 6000);
-    return [top, h('div', { class: 'center-stage night-sky' }, title, h('p', { class: 'big-label' }, `${txt.title}, wake up.`), h('div', { class: 'dots' }, h('i'), h('i'), h('i')))];
+    return [top, h('div', { class: 'center-stage night-sky' }, title, h('p', { class: 'big-label' }, wakeLine), h('div', { class: 'dots' }, h('i'), h('i'), h('i')))];
   }
 
   if (!s.open) {
     return [top,
-      h('div', { class: 'center-stage night-sky' }, title, h('p', { class: 'big-label' }, `${txt.title}, wake up.`), h('p', { class: 'hint' }, 'Only this role should look. Tap to start.')),
+      h('div', { class: 'center-stage night-sky' }, title, h('p', { class: 'big-label' }, wakeLine), h('p', { class: 'hint' }, 'Only this role should look. Tap to start.')),
       footer(button(txt.me, () => setStage({ ...s, open: true }), 'primary'))];
   }
 
