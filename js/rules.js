@@ -17,7 +17,9 @@ export function shuffle(list, rng = Math.random) {
 export const player = (g, id) => g.players.find((p) => p.id === id);
 export const living = (g) => g.players.filter((p) => p.alive);
 export const livingWith = (g, role) => g.players.find((p) => p.alive && p.role === role);
-export const inDeck = (g, role) => g.deck.includes(role);
+// In random-pool games every role in the pool is called at night (as a fake turn if nobody
+// has it), so the night order gives nothing away.
+export const inDeck = (g, role) => (g.pool || g.deck).includes(role);
 
 export const isWolf = (p) => WOLF_ROLES.includes(p.role);
 export const looksLikeWolf = (p) => isWolf(p) || p.role === 'lycan';
@@ -78,8 +80,8 @@ function convertToWolf(g, p) {
 
 // ---------- setup ----------
 
-export function createGame({ names, roleCounts, settings = {}, rng = Math.random }) {
-  const deck = shuffle(buildDeck(roleCounts, names.length), rng);
+export function createGame({ names, roleCounts, deck: given, pool = null, settings = {}, rng = Math.random }) {
+  const deck = shuffle(given || buildDeck(roleCounts, names.length), rng);
   const players = names.map((name, i) => ({
     id: i,
     name,
@@ -90,7 +92,8 @@ export function createGame({ names, roleCounts, settings = {}, rng = Math.random
     version: 1,
     players,
     deck: [...deck],
-    settings: { revealRoles: true, electMayor: false, timerMinutes: 3, narration: true, ...settings },
+    pool,
+    settings: { revealRoles: true, electMayor: false, timerMinutes: 3, narration: true, nightStyle: 'pass', ...settings },
     phase: 'reveal',
     night: 0,
     day: 0,
@@ -328,6 +331,106 @@ export function applyStep(g, id, payload = {}) {
 
 const PACK_ATTACKS = ['wolves', 'bigbadwolf'];
 
+// ---------- pass-the-phone nights ----------
+// Each living player takes the phone in turn and does their own actions.
+
+export function turnOrder(g) {
+  return living(g).map((p) => p.id);
+}
+
+// What this player does on their turn, in order. 'suspect' is a dummy pick for players
+// with nothing to do, so every turn takes about the same time.
+export function playerSteps(g, p) {
+  const steps = [];
+  const first = g.night === 1;
+  if (p.origRole && !p.toldTurned) steps.push('turned');
+  if (g.lovers.includes(p.id)) steps.push('lovers');
+  if (p.role === 'mason') steps.push('masons');
+  if (p.role === 'minion') steps.push('minion');
+  if (first && p.role === 'cupid') steps.push('cupid');
+  if (first && p.role === 'wildchild') steps.push('wildchild');
+  if (p.role === 'bodyguard') steps.push('bodyguard');
+  if (p.role === 'doctor') steps.push('doctor');
+  if (isSeer(p)) steps.push('seer');
+  if (p.role === 'fox' && !p.foxLost) steps.push('fox');
+  if (p.role === 'sorceress') steps.push('sorceress');
+  if (p.role === 'spellcaster') steps.push('spellcaster');
+  if (isWolf(p)) steps.push('wolfvote');
+  if (p.role === 'bigbadwolf' && !g.wolfDied) steps.push('bigbadwolf');
+  if (p.role === 'whitewolf' && STEPS.whitewolf.active(g)) steps.push('whitewolf');
+  if (p.role === 'witch' && (g.witchHeal || g.witchPoison)) steps.push('witch');
+  if (p.role === 'serialkiller') steps.push('serialkiller');
+  if (p.role === 'cultleader') steps.push('cultleader');
+  if (p.role === 'piper') steps.push('piper');
+  const acts = steps.filter((x) => !['turned', 'lovers', 'masons', 'minion'].includes(x));
+  if (!acts.length) steps.push('suspect');
+  return steps;
+}
+
+// Info a player sees on their own turn.
+export function turnInfo(g, p, id) {
+  switch (id) {
+    case 'lovers': {
+      const other = player(g, g.lovers.find((x) => x !== p.id));
+      return { partner: other, mixed: mixedLovers(g) };
+    }
+    case 'masons':
+      return { players: g.players.filter((x) => x.role === 'mason' && x.alive && x.id !== p.id) };
+    case 'minion':
+      return { players: living(g).filter(isWolf) };
+    case 'wolfvote': {
+      const votes = g.actions.wolfVotes || {};
+      return {
+        pack: living(g).filter(isWolf),
+        votes: Object.entries(votes).map(([v, t]) => ({ voter: player(g, Number(v)), targets: t.map((x) => player(g, x)) })),
+        canConvert: p.role === 'alphawolf' && !g.alphaUsed,
+        revenge: g.wolfCubRevenge,
+      };
+    }
+    default:
+      return {};
+  }
+}
+
+export function markTurned(g, p) {
+  p.toldTurned = true;
+  g.newWolves = g.newWolves.filter((x) => x !== p.id);
+}
+
+// One wolf's vote. When the last living wolf has voted, the victim is settled.
+export function applyWolfVote(g, voterId, targets, convert = false, rng = Math.random) {
+  const a = g.actions;
+  a.wolfVotes = { ...(a.wolfVotes || {}), [voterId]: targets };
+  if (player(g, voterId).role === 'alphawolf') a.alphaConvert = !!convert;
+  if (wolvesDecided(g)) finalizeWolves(g, rng);
+}
+
+export function wolvesDecided(g) {
+  const votes = g.actions.wolfVotes || {};
+  return living(g).filter(isWolf).every((w) => votes[w.id]);
+}
+
+// Most votes wins. A tie is settled at random.
+export function finalizeWolves(g, rng = Math.random) {
+  const a = g.actions;
+  if (a.wolvesFinal) return;
+  const tally = {};
+  for (const ts of Object.values(a.wolfVotes || {})) for (const t of ts) tally[t] = (tally[t] || 0) + 1;
+  const need = Math.min(g.wolfCubRevenge ? 2 : 1, Object.keys(tally).length);
+  const ranked = shuffle(Object.keys(tally).map(Number), rng).sort((x, y) => tally[y] - tally[x]);
+  a.wolves = ranked.slice(0, need);
+  a.convert = !!a.alphaConvert && !!livingWith(g, 'alphawolf') && !g.alphaUsed;
+  a.wolvesFinal = true;
+}
+
+// The Witch on her own turn. If the wolves have not finished voting, she can only choose to
+// save "tonight's victim, whoever it is".
+export function witchTurnInfo(g) {
+  const decided = !!g.actions.wolvesFinal;
+  const base = stepInfo(g, 'witch');
+  return { ...base, decided, victims: decided ? base.victims : [] };
+}
+
 export function resolveNight(g) {
   const a = g.actions;
   const deaths = [];
@@ -343,6 +446,7 @@ export function resolveNight(g) {
   if (a.serialkiller != null) attacks.push({ target: a.serialkiller, source: 'serialkiller' });
 
   const bodyguard = livingWith(g, 'bodyguard');
+  if (a.heal === 'pack') a.heal = (a.wolves || [])[0] ?? null;
 
   for (const atk of attacks) {
     const p = player(g, atk.target);

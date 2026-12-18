@@ -9,6 +9,12 @@ All 15 steps are done. The game is live at https://morabeee3.github.io/ww/ (GitH
 - Offline use and resuming a game after a reload were checked in the browser.
 - iOS Safari has no vibration API, so the game uses a short chime instead.
 
+### Added after launch
+
+- Random role pool: the host picks which roles may appear; the phone deals a fair random mix and keeps it secret. In called-roles mode every pooled role is called at night, so the night order gives nothing away.
+- Pass-the-phone nights (now the default): each living player takes the phone in turn and acts right away. Wolves vote one by one and see earlier votes; most votes wins, ties are random. The Witch sees the victim if the wolves have all voted already; otherwise she can choose to save "tonight's victim, whoever it is". Players with no power pick a suspect so every turn looks alike.
+- The back button and the iPhone swipe-back gesture work on every screen.
+
 A pass-and-play Werewolf game that runs on one iPhone. It is a web app saved to the home screen, so it opens full-screen and works offline.
 
 ## Decisions

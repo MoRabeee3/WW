@@ -14,7 +14,7 @@ export const ROLES = {
   },
   werewolf: {
     name: 'Werewolf', icon: '🐺', team: 'wolves', group: 'A', weight: -6, max: 6,
-    desc: 'Each night, wake with the other wolves and choose one player to kill. Win when wolves equal or outnumber everyone else.',
+    desc: 'Each night, the wolves choose one player to kill. Win when wolves equal or outnumber everyone else.',
   },
   seer: {
     name: 'Seer', icon: '🔮', team: 'village', group: 'A', weight: 7, max: 1,
@@ -116,7 +116,7 @@ export const ROLES = {
   },
   whitewolf: {
     name: 'White Werewolf', icon: '🤍', team: 'solo', group: 'D', weight: -5, max: 1,
-    desc: 'You wake with the wolves and kill with them, but you play alone. Every second night, you may also kill one wolf. You win only as the last player alive.',
+    desc: 'You hunt with the wolves, but you play alone. Every second night, you may also kill one wolf. You win only as the last player alive.',
   },
 
   // Group E: solo
@@ -212,4 +212,78 @@ export function validateSetup(roleCounts, playerCount) {
     }
   }
   return problems;
+}
+
+// ---------- random pool ----------
+// The host picks which roles may appear. The app picks the actual roles and how many of each,
+// aiming for a fair game. Nobody is told the result.
+
+export function validatePool(pool, playerCount) {
+  pool = pool.filter((id) => ROLES[id]);
+  const problems = [];
+  if (playerCount < 5) problems.push('You need at least 5 players.');
+  if (!PACK_ROLES.some((id) => pool.includes(id))) problems.push('Put at least one werewolf role in the pool.');
+  return problems;
+}
+
+function randInt(lo, hi, rng) {
+  return lo + Math.floor(rng() * (hi - lo + 1));
+}
+
+function pickOne(list, rng) {
+  return list[Math.floor(rng() * list.length)];
+}
+
+function candidateDeck(pool, n, rng) {
+  const deck = [];
+  // Wolves: about one in four players, give or take one.
+  const base = Math.max(1, Math.round(n / 4));
+  let wolves = Math.max(1, Math.min(randInt(base - 1, base + 1, rng), Math.floor((n - 1) / 2)));
+  const specialWolves = ['wolfcub', 'bigbadwolf', 'alphawolf'].filter((id) => pool.includes(id));
+  for (const id of specialWolves) {
+    if (wolves > 0 && rng() < 0.5) { deck.push(id); wolves--; }
+  }
+  if (pool.includes('werewolf')) for (; wolves > 0; wolves--) deck.push('werewolf');
+  else for (const id of specialWolves) if (wolves > 0 && !deck.includes(id)) { deck.push(id); wolves--; }
+
+  // Everyone else: a random number of the pooled special roles.
+  const others = pool.filter((id) => !PACK_ROLES.includes(id) && id !== 'villager');
+  const room = n - deck.length;
+  const villagersAllowed = pool.includes('villager');
+  const minSpecial = villagersAllowed ? Math.ceil(room / 3) : room;
+  let target = randInt(Math.min(minSpecial, others.length), Math.min(room, others.length + (pool.includes('mason') ? 2 : 0)), rng);
+  const bag = [...others];
+  let solos = 0;
+  const maxSolos = n < 10 ? 1 : 2;
+  while (target > 0 && bag.length) {
+    const id = bag.splice(Math.floor(rng() * bag.length), 1)[0];
+    if (ROLES[id].team === 'solo') { if (solos >= maxSolos) continue; solos++; }
+    if (id === 'mason') {
+      const k = target >= 3 && rng() < 0.3 ? 3 : 2;
+      if (n < 7 || target < 2 || deck.length + k > n) continue;
+      for (let i = 0; i < k; i++) deck.push('mason');
+      target -= k;
+    } else {
+      deck.push(id);
+      target--;
+    }
+  }
+  while (deck.length < n) deck.push('villager');
+  return deck;
+}
+
+// Try many random decks and keep a fair one. Fair means the balance score is close to zero.
+export function randomDeck(pool, n, rng = Math.random) {
+  pool = pool.filter((id) => ROLES[id]);
+  const tries = [];
+  for (let i = 0; i < 400; i++) {
+    const deck = candidateDeck(pool, n, rng);
+    const score = deck.reduce((s, id) => s + ROLES[id].weight, 0);
+    tries.push({ deck, score: Math.abs(score - 2) });
+  }
+  for (const limit of [3, 5, 8, 12, Infinity]) {
+    const ok = tries.filter((t) => t.score <= limit);
+    if (ok.length) return pickOne(ok, rng).deck;
+  }
+  return tries[0].deck;
 }

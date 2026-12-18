@@ -417,3 +417,100 @@ test('a full random game always ends', () => {
     }
   }
 });
+
+// ---------- random pool ----------
+
+import { randomDeck, validatePool, PACK_ROLES } from '../js/roles.js';
+
+test('random deck from a pool is valid and stays inside the pool', () => {
+  let seed = 3;
+  const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const pools = [
+    Object.keys(ROLES),
+    ['werewolf', 'seer', 'doctor', 'villager'],
+    ['wolfcub', 'witch', 'hunter', 'cupid', 'tanner'],
+  ];
+  for (const pool of pools) {
+    for (let n = 5; n <= 20; n++) {
+      for (let i = 0; i < 20; i++) {
+        const deck = randomDeck(pool, n, rng);
+        assert.equal(deck.length, n);
+        assert.ok(deck.some((id) => PACK_ROLES.includes(id)), 'has a wolf');
+        assert.ok(deck.every((id) => pool.includes(id) || id === 'villager'), 'inside pool');
+        const masons = deck.filter((id) => id === 'mason').length;
+        assert.ok([0, 2, 3].includes(masons));
+        for (const id of new Set(deck)) if (ROLES[id].max === 1) assert.equal(deck.filter((x) => x === id).length, 1, id);
+      }
+    }
+  }
+  assert.ok(validatePool(['seer'], 6).length > 0);
+  assert.equal(validatePool(['werewolf'], 6).length, 0);
+});
+
+test('pool games call every pooled role at night, even if not dealt', () => {
+  const g = make(['werewolf', 'villager', 'villager', 'villager', 'villager']);
+  g.pool = ['werewolf', 'seer', 'witch'];
+  R.startNight(g);
+  assert.deepEqual(g.nightSteps, ['seer', 'wolves', 'witch']);
+  assert.equal(R.isStepActive(g, 'seer'), false);
+});
+
+// ---------- pass-the-phone nights ----------
+
+test('player steps: actions, info and a dummy pick for the powerless', () => {
+  const g = make(['werewolf', 'seer', 'mason', 'mason', 'villager', 'cupid', 'bigbadwolf']);
+  R.startNight(g);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 0)), ['wolfvote']);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 1)), ['seer']);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 2)), ['masons', 'suspect']);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 4)), ['suspect']);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 5)), ['cupid']);
+  assert.deepEqual(R.playerSteps(g, R.player(g, 6)), ['wolfvote', 'bigbadwolf']);
+  assert.deepEqual(R.turnInfo(g, R.player(g, 2), 'masons').players.map((p) => p.id), [3]);
+});
+
+test('wolf votes: majority wins, settled when the last wolf votes', () => {
+  const g = make(['werewolf', 'werewolf', 'werewolf', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  R.applyWolfVote(g, 0, [3]);
+  R.applyWolfVote(g, 1, [4]);
+  assert.equal(R.wolvesDecided(g), false);
+  R.applyWolfVote(g, 2, [4]);
+  assert.equal(R.wolvesDecided(g), true);
+  assert.deepEqual(g.actions.wolves, [4]);
+  R.resolveNight(g);
+  assert.equal(alive(g, 4), false);
+});
+
+test('witch can save the victim blindly before the wolves decide', () => {
+  const g = make(['villager', 'witch', 'werewolf', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  assert.equal(R.witchTurnInfo(g).decided, false);
+  R.applyStep(g, 'witch', { heal: 'pack' });
+  R.applyWolfVote(g, 2, [3]);
+  R.resolveNight(g);
+  assert.equal(alive(g, 3), true);
+  assert.equal(g.witchHeal, false);
+});
+
+test('a turned player is told once', () => {
+  const g = make(['alphawolf', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  R.startNight(g);
+  R.applyWolfVote(g, 0, [1], true);
+  R.resolveNight(g);
+  R.startNight(g);
+  const p = R.player(g, 1);
+  assert.deepEqual(R.playerSteps(g, p), ['turned', 'wolfvote']);
+  R.markTurned(g, p);
+  assert.deepEqual(R.playerSteps(g, p), ['wolfvote']);
+});
+
+test('wolf cub revenge in pass mode takes the top two', () => {
+  const g = make(['werewolf', 'werewolf', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  g.wolfCubRevenge = true;
+  R.startNight(g);
+  R.applyWolfVote(g, 0, [2, 3]);
+  R.applyWolfVote(g, 1, [3, 4]);
+  assert.equal(g.actions.wolves.length, 2);
+  assert.ok(g.actions.wolves.includes(3));
+});

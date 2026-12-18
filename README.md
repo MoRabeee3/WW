@@ -5,10 +5,13 @@ A pass-and-play Werewolf game for one iPhone. It is a web app: open it in Safari
 ## Play
 
 1. Add players in seating order, clockwise.
-2. Pick roles. Tap a role to read what it does. Empty seats become Villagers.
-3. Pass the phone around. Each player presses and holds to see their role.
-4. Put the phone in the middle. The phone calls each role at night and speaks the lines out loud.
-5. In the morning it announces who died. Talk, then vote on the phone.
+2. Pick roles, in one of two ways:
+   - **Exact roles:** choose each role and how many. Empty seats become Villagers.
+   - **Random from a pool:** choose which roles may appear. The phone deals a fair random mix, and nobody is told which roles are in the game or how many of each.
+3. At night, pass the phone around. Each player sees their role and does their action on the spot: wolves vote, the Seer checks someone, and so on. Players with no power pick a suspect, so every turn looks the same. On night 1 this is also when everyone first sees their role.
+4. In the morning the phone announces who died. Talk, then vote on the phone.
+
+If you prefer the classic way, turn off "Pass the phone at night" on the roles screen. Everyone then closes their eyes and the phone calls each role out loud.
 
 There are 31 roles, plus an optional elected Mayor. The full list and rules are in [PLAN.md](PLAN.md) and on the "Roles and rules" screen.
 

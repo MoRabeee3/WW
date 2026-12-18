@@ -1,11 +1,12 @@
 // Screens before the game starts: home, players, roles, settings, role guide.
 
 import { h, mount, button, topBar, toggle, modal, teamClass } from './ui.js';
-import { ROLES, GROUPS, TEAM_NAMES, allowedCounts, suggestedRoles, balance, validateSetup } from './roles.js';
+import { ROLES, GROUPS, TEAM_NAMES, allowedCounts, suggestedRoles, balance, validateSetup, validatePool, randomDeck } from './roles.js';
 import { t, RULES_SUMMARY } from './text.js';
 import { loadPrefs, updatePrefs, loadGame, saveGame } from './state.js';
 import { createGame } from './rules.js';
 import * as narrator from './narrator.js';
+import { startPassNight } from './game.js';
 
 // ---------- home ----------
 
@@ -113,14 +114,19 @@ export function roles(root, nav) {
   const prefs = loadPrefs();
   const n = prefs.names.length;
   let counts = { ...(prefs.roleCounts || suggestedRoles(n)) };
+  let pool = prefs.pool.filter((id) => ROLES[id]);
+  let mode = prefs.setupMode;
   let settings = { ...prefs.settings };
-  const save = () => updatePrefs({ roleCounts: counts, settings });
+  const save = () => updatePrefs({ roleCounts: counts, pool, setupMode: mode, settings });
 
+  const modeTabs = h('div', { class: 'tabs' });
   const summary = h('div', { class: 'summary' });
   const meter = h('div', { class: 'meter' }, h('div', { class: 'meter-fill' }));
+  const hint = h('p', { class: 'hint' });
   const problems = h('div', { class: 'problems' });
   const start = button('Deal roles', startGame, 'primary');
   const groupsEl = h('div');
+  const suggest = button('Suggest', () => { counts = suggestedRoles(n); save(); draw(); }, 'small');
 
   function setCount(id, value) {
     if (value) counts[id] = value; else delete counts[id];
@@ -128,7 +134,17 @@ export function roles(root, nav) {
     draw();
   }
 
+  function togglePool(id) {
+    pool = pool.includes(id) ? pool.filter((x) => x !== id) : [...pool, id];
+    save();
+    draw();
+  }
+
   function stepper(id) {
+    if (mode === 'pool') {
+      const on = pool.includes(id);
+      return h('button', { class: `pill ${on ? 'on' : ''}`, onClick: () => togglePool(id) }, on ? 'In pool' : 'Add');
+    }
     const opts = allowedCounts(id);
     const cur = counts[id] || 0;
     const i = opts.indexOf(cur);
@@ -142,49 +158,74 @@ export function roles(root, nav) {
   }
 
   function draw() {
-    const special = Object.entries(counts).reduce((s, [, v]) => s + v, 0);
-    const villagers = Math.max(0, n - special);
-    const score = balance(counts, n);
-    const verdict = score > 6 ? 'Easy for the village' : score < -6 ? 'Hard for the village' : 'Balanced';
-    summary.replaceChildren(
-      h('div', {}, h('strong', {}, n), ' players'),
-      h('div', {}, h('strong', {}, special), ' special roles'),
-      h('div', {}, h('strong', {}, villagers), ' villagers'));
-    const pct = Math.max(0, Math.min(100, 50 + score * 3));
-    meter.firstChild.style.width = `${pct}%`;
-    meter.dataset.label = `${verdict} (${score > 0 ? '+' : ''}${score})`;
+    modeTabs.replaceChildren(
+      h('button', { class: `tab ${mode === 'fixed' ? 'on' : ''}`, onClick: () => { mode = 'fixed'; save(); draw(); } }, 'Exact roles'),
+      h('button', { class: `tab ${mode === 'pool' ? 'on' : ''}`, onClick: () => { mode = 'pool'; save(); draw(); } }, 'Random from a pool'));
+    suggest.style.visibility = mode === 'fixed' ? 'visible' : 'hidden';
 
-    const list = validateSetup(counts, n);
-    problems.replaceChildren(...list.map((p) => h('p', { class: 'warn' }, p)));
+    let list;
+    if (mode === 'pool') {
+      summary.replaceChildren(
+        h('div', {}, h('strong', {}, n), ' players'),
+        h('div', {}, h('strong', {}, pool.length), ' roles in pool'),
+        h('div', {}, h('strong', {}, '?'), ' secret mix'));
+      meter.style.display = 'none';
+      hint.textContent = 'Pick the roles that may appear. The phone deals a fair random mix from the pool. Nobody, not even you, is told which roles are in the game or how many of each. Some pooled roles will be left out.';
+      list = validatePool(pool, n);
+    } else {
+      const special = Object.entries(counts).reduce((sum, [, v]) => sum + v, 0);
+      const villagers = Math.max(0, n - special);
+      const score = balance(counts, n);
+      const verdict = score > 6 ? 'Easy for the village' : score < -6 ? 'Hard for the village' : 'Balanced';
+      summary.replaceChildren(
+        h('div', {}, h('strong', {}, n), ' players'),
+        h('div', {}, h('strong', {}, special), ' special roles'),
+        h('div', {}, h('strong', {}, villagers), ' villagers'));
+      meter.style.display = '';
+      meter.firstChild.style.width = `${Math.max(0, Math.min(100, 50 + score * 3))}%`;
+      meter.dataset.label = `${verdict} (${score > 0 ? '+' : ''}${score})`;
+      hint.textContent = 'Tap a role to read what it does. Empty seats become Villagers.';
+      list = validateSetup(counts, n);
+    }
+    problems.replaceChildren(...list.map((x) => h('p', { class: 'warn' }, x)));
     start.disabled = list.length > 0;
 
     groupsEl.replaceChildren(...GROUPS.map((grp) => h('section', { class: 'group' },
       h('h3', {}, grp.name),
       ...Object.entries(ROLES)
-        .filter(([id, r]) => r.group === grp.id && id !== 'villager')
-        .map(([id, r]) => h('div', { class: `role-row ${teamClass(r.team)} ${counts[id] ? 'picked' : ''}` },
-          h('button', { class: 'role-row-main', onClick: () => showRoleInfo(id) },
-            h('span', { class: 'role-row-icon' }, r.icon),
-            h('span', { class: 'role-row-text' }, h('span', {}, r.name), h('small', {}, TEAM_NAMES[r.team]))),
-          stepper(id))))));
+        .filter(([id, r]) => r.group === grp.id && (id !== 'villager' || mode === 'pool'))
+        .map(([id, r]) => {
+          const picked = mode === 'pool' ? pool.includes(id) : counts[id];
+          return h('div', { class: `role-row ${teamClass(r.team)} ${picked ? 'picked' : ''}` },
+            h('button', { class: 'role-row-main', onClick: () => showRoleInfo(id) },
+              h('span', { class: 'role-row-icon' }, r.icon),
+              h('span', { class: 'role-row-text' }, h('span', {}, r.name), h('small', {}, TEAM_NAMES[r.team]))),
+            stepper(id));
+        }))));
   }
 
   function startGame() {
-    const g = createGame({ names: prefs.names, roleCounts: counts, settings });
+    const g = mode === 'pool'
+      ? createGame({ names: prefs.names, deck: randomDeck(pool, n), pool: [...pool], settings })
+      : createGame({ names: prefs.names, roleCounts: counts, settings });
+    if (settings.nightStyle === 'pass') startPassNight(g);
     saveGame(g);
     narrator.setEnabled(settings.narration);
     nav.reset('game');
   }
 
   mount(root,
-    topBar(t('rolesTitle'), { onBack: nav.back, right: button('Suggest', () => { counts = suggestedRoles(n); save(); draw(); }, 'small') }),
+    topBar(t('rolesTitle'), { onBack: nav.back, right: suggest }),
     h('div', { class: 'content' },
+      modeTabs,
       summary,
       meter,
-      h('p', { class: 'hint' }, 'Tap a role to read what it does. Empty seats become Villagers.'),
+      hint,
       groupsEl,
       h('section', { class: 'group' },
         h('h3', {}, 'Options'),
+        toggle('Pass the phone at night', settings.nightStyle === 'pass', (v) => { settings.nightStyle = v ? 'pass' : 'called'; save(); },
+          'On: each player takes the phone in turn, sees their role and acts right away. Off: everyone closes their eyes and the phone calls each role.'),
         toggle('Elect a Mayor on day 1', settings.electMayor, (v) => { settings.electMayor = v; save(); },
           'The Mayor\'s vote counts twice and breaks ties. When the Mayor dies, they pick the next one.'))),
     h('footer', { class: 'footer' }, problems, start),
