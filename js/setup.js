@@ -1,7 +1,7 @@
 // Screens before the game starts: home, players, roles, settings, role guide.
 
 import { h, mount, button, topBar, toggle, modal, teamClass } from './ui.js';
-import { ROLES, GROUPS, TEAM_NAMES, allowedCounts, suggestedRoles, balance, validateSetup, validatePool, randomDeck } from './roles.js';
+import { ROLES, GROUPS, TEAM_NAMES, allowedCounts, suggestedRoles, balance, validateSetup, validatePool, randomDeck, DEAL_RULES } from './roles.js';
 import { t, RULES_SUMMARY } from './text.js';
 import { loadPrefs, updatePrefs, loadGame, saveGame } from './state.js';
 import { createGame } from './rules.js';
@@ -123,6 +123,7 @@ export function roles(root, nav) {
   const summary = h('div', { class: 'summary' });
   const meter = h('div', { class: 'meter' }, h('div', { class: 'meter-fill' }));
   const hint = h('p', { class: 'hint' });
+  const setHint = (text) => hint.replaceChildren(text);
   const problems = h('div', { class: 'problems' });
   const start = button('Deal roles', startGame, 'primary');
   const groupsEl = h('div');
@@ -170,7 +171,8 @@ export function roles(root, nav) {
         h('div', {}, h('strong', {}, pool.length), ' roles in pool'),
         h('div', {}, h('strong', {}, '?'), ' secret mix'));
       meter.style.display = 'none';
-      hint.textContent = 'Pick the roles that may appear. Each player gets a random role from the pool, so a role can come up several times or not at all. Nobody, not even you, is told which roles are in the game or how many of each.';
+      hint.replaceChildren('Pick the roles that may appear, as many as you like. The phone deals a sensible random mix from the pool and tells nobody, not even you, which roles are in the game. ',
+        h('button', { class: 'link inline', onClick: () => modal(h('div', {}, h('h3', { class: 'sheet-title' }, 'How the deal works'), h('ul', { class: 'rules' }, ...DEAL_RULES.map((r) => h('li', {}, r))))) }, 'How the deal works'));
       list = validatePool(pool, n);
     } else {
       const special = Object.entries(counts).reduce((sum, [, v]) => sum + v, 0);
@@ -184,7 +186,7 @@ export function roles(root, nav) {
       meter.style.display = '';
       meter.firstChild.style.width = `${Math.max(0, Math.min(100, 50 + score * 3))}%`;
       meter.dataset.label = `${verdict} (${score > 0 ? '+' : ''}${score})`;
-      hint.textContent = 'Tap a role to read what it does. Empty seats become Villagers.';
+      setHint('Tap a role to read what it does. Empty seats become Villagers.');
       list = validateSetup(counts, n);
     }
     problems.replaceChildren(...list.map((x) => h('p', { class: 'warn' }, x)));

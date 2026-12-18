@@ -420,9 +420,9 @@ test('a full random game always ends', () => {
 
 // ---------- random pool ----------
 
-import { randomDeck, validatePool, PACK_ROLES } from '../js/roles.js';
+import { randomDeck, validatePool, PACK_ROLES, wolfRange } from '../js/roles.js';
 
-test('random deck: right size, has a wolf and a non-wolf, stays in the pool', () => {
+test('random deck: right size and stays in the pool', () => {
   let seed = 3;
   const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const pools = [
@@ -513,18 +513,41 @@ test('wolf cub revenge in pass mode takes the top two', () => {
   assert.ok(g.actions.wolves.includes(3));
 });
 
-test('random deck can repeat roles and ignores player count', () => {
+test('random deck follows the deal rules', () => {
   let seed = 11;
   const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const seen = new Set();
-  for (let i = 0; i < 200; i++) {
-    const deck = randomDeck(['werewolf', 'seer', 'doctor'], 8, rng);
-    seen.add(deck.filter((x) => x === 'seer').length);
-    seen.add(`w${deck.filter((x) => x === 'werewolf').length}`);
+  const pools = [Object.keys(ROLES), ['werewolf', 'seer'], ['alphawolf', 'wolfcub', 'lycan', 'apprenticeseer', 'sorceress'], ['werewolf', 'whitewolf', 'serialkiller', 'tanner', 'angel', 'piper', 'cultleader']];
+  for (const pool of pools) {
+    for (let n = 5; n <= 20; n++) {
+      for (let i = 0; i < 15; i++) {
+        const deck = randomDeck(pool, n, rng);
+        const count = (id) => deck.filter((x) => x === id).length;
+        const pack = deck.filter((x) => ['werewolf', 'wolfcub', 'bigbadwolf', 'alphawolf'].includes(x)).length;
+        const [lo, hi] = wolfRange(n);
+        assert.equal(deck.length, n);
+        assert.ok(pack >= 1 && pack <= hi, `wolves ${pack} for ${n}`);
+        assert.ok(pack < n / 3 || n < 6, `wolves under a third: ${pack}/${n}`);
+        for (const id of new Set(deck)) {
+          if (!['werewolf', 'villager', 'mason'].includes(id)) assert.equal(count(id), 1, `${id} once`);
+        }
+        assert.ok([0, 2, 3].includes(count('mason')));
+        if (count('mason')) assert.ok(n >= 7);
+        if (!deck.includes('seer')) for (const id of ['apprenticeseer', 'lycan', 'sorceress']) assert.equal(count(id), 0, `${id} needs a seer`);
+        if (deck.includes('whitewolf')) assert.ok(pack >= 2);
+        assert.ok(count('serialkiller') + count('whitewolf') <= 1, 'one lone killer');
+        assert.ok(deck.every((id) => pool.includes(id) || id === 'villager'));
+        assert.ok(lo >= 1);
+      }
+    }
   }
-  assert.ok(seen.has(3), 'three seers happen');
-  assert.ok(seen.has('w4') || seen.has('w5'), 'wolf count is not tied to player count');
-  assert.equal(randomDeck(['werewolf'], 5, rng).filter((x) => x === 'werewolf').length, 4);
+});
+
+test('a small pool fills the rest with villagers; a big pool fits any table', () => {
+  const small = randomDeck(['werewolf', 'seer'], 12);
+  assert.equal(small.filter((x) => x === 'seer').length, 1);
+  assert.equal(small.length, 12);
+  const big = randomDeck(Object.keys(ROLES), 5);
+  assert.equal(big.length, 5);
 });
 
 // ---------- repeated roles ----------

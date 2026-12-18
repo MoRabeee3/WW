@@ -215,9 +215,29 @@ export function validateSetup(roleCounts, playerCount) {
 }
 
 // ---------- random pool ----------
-// The host picks which roles may appear. Each seat then draws a random role from the pool,
-// so a role can come up several times or not at all, whatever the number of players.
-// Nobody is told the result.
+// The host picks which roles may appear, in any number. The phone then deals a sensible,
+// fair mix from the pool and tells nobody. Rules of the deal (DEAL_RULES says the same in
+// plain words for the setup screen):
+//  - Wolves: about one per four players, give or take one, and always fewer than a third.
+//  - Every special role appears at most once. Only Werewolf, Villager and Mason repeat.
+//  - Masons come as a pair (or three in big games), from 7 players up.
+//  - Roles that need another role only come with it: Apprentice Seer, Lycan and Sorceress
+//    need a Seer; the White Werewolf needs at least two other wolves.
+//  - Limits: one lone killer (Serial Killer or White Werewolf), one wolf helper (Minion or
+//    Sorceress, two from 12 players), and a few solo roles in total.
+//  - Cupid from 6 players up.
+//  - If the pool is too small to fill every seat, the rest are Villagers.
+//  - Out of many random deals, one with a fair balance score is picked.
+
+export const DEAL_RULES = [
+  'Wolves: about one per four players, never a third or more.',
+  'Each special role appears at most once. Only Werewolves, Villagers and Masons repeat.',
+  'Masons come in pairs, from 7 players up. Cupid from 6 players up.',
+  'Apprentice Seer, Lycan and Sorceress only appear with a Seer. The White Werewolf needs two other wolves.',
+  'At most one lone killer, one or two wolf helpers, and a few solo roles.',
+  'If the pool has fewer roles than seats, the rest are Villagers.',
+  'Out of many random deals, the phone picks a fair one.',
+];
 
 export function validatePool(pool, playerCount) {
   pool = pool.filter((id) => ROLES[id]);
@@ -227,21 +247,88 @@ export function validatePool(pool, playerCount) {
   return problems;
 }
 
-const pick = (list, rng) => list[Math.floor(rng() * list.length)];
+const randInt = (lo, hi, rng) => lo + Math.floor(rng() * (hi - lo + 1));
+const NEEDS_SEER = ['apprenticeseer', 'lycan', 'sorceress'];
+const LONE_KILLERS = ['serialkiller', 'whitewolf'];
+const HELPERS = ['minion', 'sorceress'];
 
-// Pure random draw. Two fixes only, so the game can be played:
-// at least one werewolf, and at least one player who is not a werewolf.
+export function wolfRange(n) {
+  const max = Math.max(1, Math.ceil(n / 3) - 1);
+  const base = Math.max(1, Math.round(n / 4));
+  return [Math.max(1, Math.min(base - 1, max)), Math.min(base + 1, max)];
+}
+
+function candidateDeck(pool, n, rng) {
+  const deck = [];
+  const has = (id) => deck.includes(id);
+
+  // 1. Wolves.
+  const [lo, hi] = wolfRange(n);
+  let wolves = randInt(lo, hi, rng);
+  const specials = shuffle(['wolfcub', 'bigbadwolf', 'alphawolf'].filter((id) => pool.includes(id)), rng);
+  for (const id of specials) if (wolves > 0 && (rng() < 0.4 || !pool.includes('werewolf'))) { deck.push(id); wolves--; }
+  if (pool.includes('werewolf')) while (wolves-- > 0) deck.push('werewolf');
+  const packSize = deck.length;
+
+  // 2. Everyone else, one of each at most, in random order, keeping the limits.
+  const n2 = n;
+  const soloMax = n2 < 9 ? 1 : n2 < 14 ? 2 : 3;
+  const helperMax = n2 < 12 ? 1 : 2;
+  const others = shuffle(pool.filter((id) => !PACK_ROLES.includes(id) && id !== 'villager'), rng);
+  // The Seer comes early most of the time: many roles lean on it.
+  if (others.includes('seer') && rng() < 0.85) { others.splice(others.indexOf('seer'), 1); others.unshift('seer'); }
+  const seats = n - deck.length;
+  const minSpecial = pool.includes('villager') ? Math.ceil(seats / 2) : seats;
+  let room = randInt(Math.min(minSpecial, seats), seats, rng);
+
+  for (const id of others) {
+    if (room <= 0) break;
+    const r = ROLES[id];
+    const count = (list) => deck.filter((x) => list.includes(x)).length;
+    if (id === 'cupid' && n < 6) continue;
+    if (id === 'whitewolf' && packSize < 2) continue;
+    if (LONE_KILLERS.includes(id) && count(LONE_KILLERS)) continue;
+    if (HELPERS.includes(id) && count(HELPERS) >= helperMax) continue;
+    if (r.team === 'solo' && deck.filter((x) => ROLES[x].team === 'solo').length >= soloMax) continue;
+    if (id === 'mason') {
+      if (n < 7 || room < 2) continue;
+      const k = n >= 12 && room >= 3 && rng() < 0.3 ? 3 : 2;
+      for (let i = 0; i < k; i++) deck.push('mason');
+      room -= k;
+      continue;
+    }
+    deck.push(id);
+    room--;
+  }
+
+  // 3. Roles that need a Seer leave if there is none.
+  if (!has('seer')) for (let i = deck.length - 1; i >= 0; i--) if (NEEDS_SEER.includes(deck[i])) deck.splice(i, 1);
+
+  while (deck.length < n) deck.push('villager');
+  return deck;
+}
+
+function shuffle(list, rng) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Deal many random candidates and keep a fair one.
 export function randomDeck(pool, n, rng = Math.random) {
   pool = pool.filter((id) => ROLES[id]);
-  const deck = Array.from({ length: n }, () => pick(pool, rng));
-  const isPack = (id) => WOLF_ROLES.includes(id);
-  if (!deck.some((id) => PACK_ROLES.includes(id))) {
-    deck[Math.floor(rng() * n)] = pick(pool.filter((id) => PACK_ROLES.includes(id)), rng);
+  const tries = [];
+  for (let i = 0; i < 300; i++) {
+    const deck = candidateDeck(pool, n, rng);
+    const score = deck.reduce((sum, id) => sum + ROLES[id].weight, 0);
+    tries.push({ deck, off: Math.abs(score - 2) });
   }
-  if (deck.every(isPack)) {
-    const others = pool.filter((id) => !isPack(id));
-    const seats = deck.map((id, i) => i).filter((i) => !PACK_ROLES.includes(deck[i]) || deck.filter((x) => PACK_ROLES.includes(x)).length > 1);
-    deck[pick(seats, rng)] = others.length ? pick(others, rng) : 'villager';
+  for (const limit of [3, 5, 8, 12, Infinity]) {
+    const ok = tries.filter((x) => x.off <= limit);
+    if (ok.length) return ok[Math.floor(rng() * ok.length)].deck;
   }
-  return deck;
+  return tries[0].deck;
 }

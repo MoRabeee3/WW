@@ -270,3 +270,4 @@ strong { color: var(--text); }
 .role-strip { display: flex; align-items: center; gap: 10px; width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px; margin: 4px 0 8px; color: inherit; font: inherit; text-align: left; }
 .vote-list { list-style: none; padding: 0; margin: 6px 0; font-size: 15px; color: var(--muted); }
 .vote-list li { padding: 4px 0; }
+.link.inline { display: inline; width: auto; padding: 0; color: var(--accent); }
