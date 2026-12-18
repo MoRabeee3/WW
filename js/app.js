@@ -1,34 +1,31 @@
-import { t } from './text.js';
+import { home, players, roles, settingsScreen, info } from './setup.js';
+import { gameScreen } from './game.js';
+import { loadPrefs } from './state.js';
+import * as narrator from './narrator.js';
 
-const history = [];
+const SCREENS = { home, players, roles, settings: settingsScreen, info, game: gameScreen };
+const view = document.getElementById('view');
 
-export function show(name, { push = true } = {}) {
-  const current = document.querySelector('.screen.active');
-  const next = document.querySelector(`.screen[data-screen="${name}"]`);
-  if (!next) return;
-  if (current && push) history.push(current.dataset.screen);
-  current?.classList.remove('active');
-  next.classList.add('active');
-  window.scrollTo(0, 0);
+export const nav = {
+  stack: [],
+  current() { return this.stack[this.stack.length - 1]; },
+  go(name) { this.stack.push(name); draw(); },
+  back() { if (this.stack.length > 1) this.stack.pop(); draw(); },
+  reset(name = 'home') { this.stack = name === 'home' ? ['home'] : ['home', name]; draw(); },
+};
+
+function draw() {
+  const name = nav.current();
+  view.className = `screen screen-${name}`;
+  view.classList.remove('enter');
+  void view.offsetWidth;
+  view.classList.add('enter');
+  SCREENS[name](view, nav);
 }
 
-export function back() {
-  const prev = history.pop() ?? 'home';
-  show(prev, { push: false });
-}
+narrator.setEnabled(loadPrefs().settings.narration);
+nav.reset('home');
 
-function fillText(root = document) {
-  root.querySelectorAll('[data-text]').forEach((el) => {
-    el.textContent = t(el.dataset.text);
-  });
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-
-function onTap(e) {
-  const go = e.target.closest('[data-go]');
-  if (go) return show(go.dataset.go);
-  if (e.target.closest('[data-back]')) return back();
-}
-
-fillText();
-document.addEventListener('click', onTap);
-show('home', { push: false });

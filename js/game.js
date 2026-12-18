@@ -1,0 +1,503 @@
+// The game itself. The current screen is stored in g.stage, so a game can be resumed
+// exactly where it stopped.
+
+import { h, mount, button, playerPicker, modal, confirmBox, toggle, teamClass } from './ui.js';
+import { ROLES, TEAM_NAMES } from './roles.js';
+import * as R from './rules.js';
+import { STEP_TEXT, SAY, WIN_TEXT, newsText } from './text.js';
+import { loadGame, saveGame, clearGame, loadPrefs, updatePrefs } from './state.js';
+import * as narrator from './narrator.js';
+import { roleCard } from './setup.js';
+
+let g = null;
+let root = null;
+let nav = null;
+let timers = [];
+
+export function gameScreen(r, n) {
+  root = r;
+  nav = n;
+  g = loadGame();
+  if (!g) { nav.reset('home'); return; }
+  narrator.setEnabled(g.settings.narration);
+  keepAwake();
+  render();
+}
+
+// ---------- plumbing ----------
+
+function save() { saveGame(g); }
+
+function setStage(stage) {
+  g.stage = stage;
+  save();
+  render();
+}
+
+function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+function every(fn, ms) { timers.push(setInterval(fn, ms)); }
+function clearTimers() { timers.forEach((x) => { clearTimeout(x); clearInterval(x); }); timers = []; }
+
+const VIEWS = { reveal, nightIntro, step, news, pending, mayor, day, vote, direct, voteResult, over };
+
+function render() {
+  clearTimers();
+  const s = g.stage;
+  mount(root, VIEWS[s.type](s));
+}
+
+const name = (id) => R.player(g, id).name;
+const names = (ids) => ids.map(name).join(', ');
+
+function header(title, { menu = true, sub } = {}) {
+  return h('header', { class: 'bar game-bar' },
+    h('span', { class: 'bar-pad' }),
+    h('div', { class: 'bar-title' }, h('h2', {}, title), sub ? h('small', {}, sub) : null),
+    menu ? h('button', { class: 'icon-btn menu-btn', 'aria-label': 'Menu', onClick: openMenu }, '⋯') : h('span', { class: 'bar-pad' }));
+}
+
+function footer(...children) {
+  return h('footer', { class: 'footer' }, ...children);
+}
+
+let wakeLock = null;
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && g && g.phase !== 'over' && nav?.current() === 'game') keepAwake();
+});
+
+// ---------- menu ----------
+
+function statusBadges(p) {
+  const b = [];
+  if (g.mayorId === p.id) b.push('🎖️ Mayor');
+  if (g.silenced === p.id) b.push('🤫 Silenced');
+  if (p.idiotRevealed) b.push('🤪 Village Idiot, no vote');
+  if (p.princeUsed) b.push('🤴 Prince');
+  return b;
+}
+
+function openMenu() {
+  let close;
+  const list = h('ul', { class: 'status-list' }, ...g.players.map((p) => h('li', { class: p.alive ? '' : 'dead' },
+    h('span', { class: 'name' }, p.name),
+    h('small', {}, [
+      p.alive ? 'Alive' : `Dead${g.settings.revealRoles ? `, ${ROLES[p.origRole || p.role].name}` : ''}`,
+      ...statusBadges(p),
+    ].join(' · ')))));
+  const content = h('div', {},
+    h('h3', { class: 'sheet-title' }, 'Players'),
+    list,
+    toggle('Spoken narration', g.settings.narration, (v) => {
+      g.settings.narration = v;
+      narrator.setEnabled(v);
+      updatePrefs({ settings: { ...loadPrefs().settings, narration: v } });
+      save();
+    }),
+    button('Go to home screen (game is saved)', () => { close(); clearTimers(); narrator.stop(); nav.reset('home'); }),
+    button('End this game', () => { close(); confirmBox('End the game for everyone? This cannot be undone.', 'End game', () => { clearTimers(); narrator.stop(); clearGame(); nav.reset('home'); }); }, 'danger'));
+  close = modal(content);
+}
+
+// ---------- role reveal ----------
+
+function reveal(s) {
+  const p = g.players[s.index];
+  const last = s.index === g.players.length - 1;
+  const progress = h('p', { class: 'progress' }, `Player ${s.index + 1} of ${g.players.length}`);
+
+  if (!s.open) {
+    return [
+      header('Your roles'),
+      h('div', { class: 'center-stage' },
+        progress,
+        h('p', { class: 'big-label' }, 'Pass the phone to'),
+        h('p', { class: 'big-name' }, p.name),
+        h('p', { class: 'hint' }, 'Nobody else should look at the screen.')),
+      footer(button(`I am ${p.name}`, () => setStage({ ...s, open: true }), 'primary')),
+    ];
+  }
+
+  let seen = !!s.seen;
+  const done = button('Done, hide my role', () => {
+    if (last) setStage({ type: 'nightIntro' });
+    else setStage({ type: 'reveal', index: s.index + 1, open: false });
+  }, 'primary');
+  done.disabled = !seen;
+
+  const card = h('div', { class: 'reveal-card' }, roleCard(p.role, { large: true }));
+  const label = h('span', { class: 'hold-label' }, '👆', h('br'), 'Press and hold here to see your role');
+  const pad = h('div', { class: 'hold-pad' }, label, card);
+  const showCard = (e) => {
+    e.preventDefault();
+    pad.classList.add('pressed');
+    if (!seen) { seen = true; done.disabled = false; g.stage.seen = true; save(); }
+  };
+  const hideCard = () => pad.classList.remove('pressed');
+  pad.addEventListener('pointerdown', showCard);
+  ['pointerup', 'pointercancel'].forEach((ev) => pad.addEventListener(ev, hideCard));
+  pad.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  return [
+    header(p.name, { sub: 'Your secret role' }),
+    h('div', { class: 'center-stage reveal-stage' }, progress, pad),
+    footer(h('p', { class: 'hint' }, 'Remember your role, then hand the phone on.'), done),
+  ];
+}
+
+// ---------- night ----------
+
+function nightIntro() {
+  const n = g.night + 1;
+  return [
+    header(`Night ${n}`),
+    h('div', { class: 'center-stage night-sky' },
+      h('div', { class: 'moon small', 'aria-hidden': 'true' }),
+      h('p', { class: 'big-label' }, 'Everyone, close your eyes.'),
+      h('p', { class: 'hint' }, 'Put the phone in the middle of the table, screen up. When your role is called, open your eyes, take the phone, make your choice and put it back.')),
+    footer(button('Start the night', () => {
+      narrator.unlock();
+      narrator.chime('night');
+      narrator.say(SAY.nightFalls(n));
+      R.startNight(g);
+      setStage({ type: 'step-wait', index: -1 });
+    }, 'primary')),
+  ];
+}
+
+function enterStep(index) {
+  if (index >= g.nightSteps.length) return endNight();
+  const id = g.nightSteps[index];
+  const fake = !R.isStepActive(g, id);
+  narrator.say(STEP_TEXT[id].wake);
+  setStage({ type: 'step', index, id, fake, open: false, result: null });
+}
+
+function finishStep(s) {
+  narrator.say(STEP_TEXT[s.id].sleep);
+  setStage({ type: 'step-wait', index: s.index });
+}
+
+VIEWS['step-wait'] = (s) => {
+  later(() => enterStep(s.index + 1), 2500);
+  return [header(`Night ${g.night}`, { menu: false }), h('div', { class: 'center-stage night-sky' }, h('p', { class: 'big-label' }, 'Close your eyes.'), h('div', { class: 'dots' }, h('i'), h('i'), h('i')))];
+};
+
+function step(s) {
+  const txt = STEP_TEXT[s.id];
+  const top = header(`Night ${g.night}`, { menu: false });
+  const title = h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, txt.icon), h('h2', {}, txt.title));
+
+  if (s.fake) {
+    // Nobody can act. Wait a random time so the timing gives nothing away.
+    later(() => finishStep(s), 6000 + Math.random() * 6000);
+    return [top, h('div', { class: 'center-stage night-sky' }, title, h('p', { class: 'big-label' }, `${txt.title}, wake up.`), h('div', { class: 'dots' }, h('i'), h('i'), h('i')))];
+  }
+
+  if (!s.open) {
+    return [top,
+      h('div', { class: 'center-stage night-sky' }, title, h('p', { class: 'big-label' }, `${txt.title}, wake up.`), h('p', { class: 'hint' }, 'Only this role should look. Tap to start.')),
+      footer(button(txt.me, () => setStage({ ...s, open: true }), 'primary'))];
+  }
+
+  if (s.result) return [top, title, resultView(s), footer(button('Done, close my eyes', () => finishStep(s), 'primary'))];
+
+  return [top, title, ...actionView(s)];
+}
+
+function act(s, payload) {
+  const res = R.applyStep(g, s.id, payload);
+  if (res) setStage({ ...s, result: { ...res, target: payload.targets?.[0] } });
+  else { save(); finishStep(s); }
+}
+
+function infoList(players, showRoles = false) {
+  if (!players.length) return h('p', { class: 'hint' }, 'Nobody.');
+  return h('ul', { class: 'info-list' }, ...players.map((p) => h('li', {}, showRoles ? `${ROLES[p.role].icon} ` : '', p.name)));
+}
+
+function actionView(s) {
+  const id = s.id;
+  const txt = STEP_TEXT[id];
+
+  if (['lovers', 'masons', 'minion', 'newwolves'].includes(id)) {
+    const info = R.stepInfo(g, id);
+    return [h('div', { class: 'content' }, h('p', { class: 'prompt' }, txt.prompt), infoList(info.players)),
+      footer(button('Done, close my eyes', () => act(s, {}), 'primary'))];
+  }
+
+  if (id === 'witch') return witchView(s);
+
+  const tg = R.stepTargets(g, id);
+  let chosen = [];
+  let convert = false;
+  const confirm = button('Confirm', () => act(s, { targets: chosen, convert }), 'primary');
+  const update = () => { confirm.disabled = chosen.length !== tg.count; };
+
+  const extra = [];
+  if (id === 'wolves') {
+    const info = R.stepInfo(g, 'wolves');
+    extra.push(h('p', { class: 'hint' }, 'Your pack: ', h('strong', {}, names(info.players.map((p) => p.id)))));
+    if (info.revenge) extra.push(h('p', { class: 'warn' }, 'The Wolf Cub died. Tonight you kill two players.'));
+    if (info.canConvert && tg.count === 1) {
+      extra.push(toggle('Alpha Wolf: turn the victim into a werewolf instead', false, (v) => { convert = v; },
+        'Works once per game. If the victim is protected, nothing happens.'));
+    }
+  }
+  if (id === 'doctor' && g.lastProtect != null) extra.push(h('p', { class: 'hint' }, `Last night you protected ${name(g.lastProtect)}, so you can't pick them again.`));
+  if (id === 'fox') extra.push(h('p', { class: 'hint' }, 'You check the player you pick and the living players on either side of them.'));
+
+  if (!tg.options.length || tg.count === 0) {
+    return [h('div', { class: 'content' }, h('p', { class: 'prompt' }, 'There is nobody you can pick tonight.')),
+      footer(button('Done, close my eyes', () => act(s, { targets: [] }), 'primary'))];
+  }
+
+  const picker = playerPicker({ options: tg.options, count: tg.count, onChange: (c) => { chosen = c; update(); } });
+  update();
+  return [
+    h('div', { class: 'content' }, h('p', { class: 'prompt' }, txt.prompt), ...extra, picker),
+    footer(tg.optional ? button('Skip', () => act(s, { targets: [] })) : null, confirm),
+  ];
+}
+
+function witchView(s) {
+  const info = R.stepInfo(g, 'witch');
+  let heal = null;
+  let poison = null;
+  const parts = [];
+
+  if (info.victims.length) parts.push(h('p', { class: 'prompt' }, 'Tonight the wolves attacked: ', h('strong', {}, names(info.victims.map((p) => p.id)))));
+  else parts.push(h('p', { class: 'prompt' }, 'The wolves attacked nobody tonight.'));
+
+  if (info.canHeal && info.victims.length) {
+    parts.push(h('h3', {}, '🧪 Healing potion'));
+    parts.push(playerPicker({ options: info.victims, count: 1, onChange: (c) => { heal = c[0] ?? null; } }));
+    parts.push(h('p', { class: 'hint' }, 'Tap a name to save them. Tap again to cancel.'));
+  } else if (!info.canHeal) parts.push(h('p', { class: 'hint' }, 'Your healing potion is used up.'));
+
+  if (info.canPoison) {
+    parts.push(h('h3', {}, '☠️ Poison potion'));
+    parts.push(playerPicker({ options: info.poisonOptions, count: 1, onChange: (c) => { poison = c[0] ?? null; } }));
+    parts.push(h('p', { class: 'hint' }, 'Tap a name to poison them. Leave empty to keep the potion.'));
+  } else parts.push(h('p', { class: 'hint' }, 'Your poison potion is used up.'));
+
+  return [h('div', { class: 'content' }, ...parts), footer(button('Done', () => act(s, { heal, poison }), 'primary'))];
+}
+
+function resultView(s) {
+  const r = s.result;
+  let text;
+  let good = true;
+  if (s.id === 'seer') { good = !r.wolf; text = `${name(r.target)} ${r.wolf ? 'is a werewolf' : 'is not a werewolf'}.`; }
+  if (s.id === 'fox') {
+    good = !r.wolf;
+    text = r.wolf ? `There is a werewolf among ${names(r.checked)}.` : `No werewolf among ${names(r.checked)}. You have lost your power.`;
+  }
+  if (s.id === 'sorceress') { good = !r.seer; text = `${name(r.target)} ${r.seer ? 'is the Seer' : 'is not the Seer'}.`; }
+  return h('div', { class: 'center-stage' }, h('div', { class: `result ${good ? 'good' : 'bad'}` }, text));
+}
+
+function endNight() {
+  R.resolveNight(g);
+  narrator.chime('morning');
+  narrator.say(SAY.morning);
+  g.news.forEach((n) => narrator.say(newsText(n, g, g.settings.revealRoles)));
+  setStage({ type: 'news', title: `Morning of day ${g.day}`, next: 'day' });
+}
+
+// ---------- news, pending, flow ----------
+
+function news(s) {
+  return [
+    header(s.title),
+    h('div', { class: 'content' },
+      h('ul', { class: 'news' }, ...g.news.map((n) => h('li', { class: `news-${n.type}` }, newsText(n, g, g.settings.revealRoles))))),
+    footer(button('Continue', () => continueFlow(s.next), 'primary')),
+  ];
+}
+
+function continueFlow(next) {
+  if (g.pending.length) return setStage({ type: 'pending', next });
+  if (R.finishIfWon(g)) {
+    narrator.say(WIN_TEXT[g.winner.winner].title);
+    return setStage({ type: 'over' });
+  }
+  if (next === 'day') return enterDay();
+  return setStage({ type: 'nightIntro' });
+}
+
+function pending(s) {
+  const item = g.pending[0];
+  const who = name(item.id);
+  const options = R.pendingTargets(g, item);
+  let chosen = null;
+  const confirm = button('Confirm', () => {
+    g.news = [];
+    R.resolvePending(g, chosen);
+    g.news.forEach((n) => narrator.say(newsText(n, g, g.settings.revealRoles)));
+    if (g.news.length) setStage({ type: 'news', title: item.type === 'hunter' ? 'The Hunter shoots' : 'New Mayor', next: s.next });
+    else continueFlow(s.next);
+  }, 'primary');
+  confirm.disabled = true;
+  const picker = playerPicker({ options, count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } });
+
+  if (item.type === 'hunter') {
+    narrator.say(`${who} was the Hunter, and takes one last shot.`);
+    return [header('The Hunter'), h('div', { class: 'content' },
+      h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, ROLES.hunter.icon)),
+      h('p', { class: 'prompt' }, `${who} was the Hunter. ${who}, pick who you shoot.`), picker), footer(confirm)];
+  }
+  return [header('The Mayor'), h('div', { class: 'content' },
+    h('div', { class: 'step-title' }, h('div', { class: 'step-icon' }, '🎖️')),
+    h('p', { class: 'prompt' }, `${who} was the Mayor. ${who}, pick the next Mayor.`), picker),
+  footer(button('No new Mayor', () => { g.news = []; R.resolvePending(g, null); continueFlow(s.next); }), confirm)];
+}
+
+// ---------- day ----------
+
+function enterDay() {
+  if (g.settings.electMayor && g.mayorId == null && !g.mayorElectionDone) return setStage({ type: 'mayor' });
+  setStage({ type: 'day' });
+}
+
+function mayor() {
+  let chosen = null;
+  const confirm = button('Confirm', () => {
+    R.electMayor(g, chosen);
+    g.mayorElectionDone = true;
+    narrator.say(`${name(chosen)} is the Mayor.`);
+    setStage({ type: 'day' });
+  }, 'primary');
+  confirm.disabled = true;
+  return [header('Elect a Mayor'), h('div', { class: 'content' },
+    h('p', { class: 'prompt' }, 'Talk it over and agree on a Mayor. Their vote counts twice and breaks ties.'),
+    playerPicker({ options: R.living(g), count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } })),
+  footer(button('Skip', () => { g.mayorElectionDone = true; setStage({ type: 'day' }); }), confirm)];
+}
+
+function timerView() {
+  const total = (g.settings.timerMinutes || 0) * 60;
+  if (!total) return null;
+  let left = total;
+  let running = false;
+  let id = null;
+  const face = h('div', { class: 'timer-face' });
+  const startBtn = button('Start timer', () => toggleRun(), 'small');
+  const draw = () => {
+    face.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    face.classList.toggle('low', left <= 10);
+    startBtn.textContent = running ? 'Pause' : left === total ? 'Start timer' : 'Resume';
+  };
+  function toggleRun() {
+    running = !running;
+    if (running) {
+      id = setInterval(() => {
+        left = Math.max(0, left - 1);
+        if (left === 0) { clearInterval(id); running = false; narrator.chime('soft'); narrator.say('Time is up.'); }
+        draw();
+      }, 1000);
+      timers.push(id);
+    } else clearInterval(id);
+    draw();
+  }
+  draw();
+  return h('div', { class: 'timer' }, face, h('div', { class: 'timer-btns' }, startBtn,
+    button('+30s', () => { left += 30; draw(); }, 'small'),
+    button('Reset', () => { clearInterval(id); running = false; left = total; draw(); }, 'small')));
+}
+
+function day() {
+  const alive = R.living(g);
+  return [
+    header(`Day ${g.day}`, { sub: `${alive.length} alive` }),
+    h('div', { class: 'content' },
+      h('p', { class: 'hint' }, 'Talk it over. Who do you trust? Who is lying?'),
+      timerView(),
+      h('ul', { class: 'status-list' }, ...alive.map((p) => h('li', {},
+        h('span', { class: 'name' }, p.name),
+        statusBadges(p).length ? h('small', {}, statusBadges(p).join(' · ')) : null)))),
+    footer(button('Start the vote', () => { narrator.say(SAY.vote); setStage({ type: 'vote', i: 0, votes: {} }); }, 'primary')),
+  ];
+}
+
+function vote(s) {
+  const vs = R.voters(g);
+  if (s.i >= vs.length) {
+    later(() => setStage({ type: 'voteResult', votes: s.votes }), 0);
+    return [];
+  }
+  const voter = vs[s.i];
+  const record = (target) => setStage({ type: 'vote', i: s.i + 1, votes: { ...s.votes, [voter.id]: target } });
+  const options = R.living(g).filter((p) => p.id !== voter.id);
+  const isMayor = g.mayorId === voter.id;
+
+  return [
+    header('Vote', { sub: `Voter ${s.i + 1} of ${vs.length}` }),
+    h('div', { class: 'content' },
+      h('p', { class: 'prompt' }, h('strong', {}, voter.name), isMayor ? ' (Mayor, counts twice)' : '', ' votes for:'),
+      h('div', { class: 'picker' }, ...options.map((p) => h('button', { class: 'pick', onClick: () => record(p.id) }, p.name))),
+      h('button', { class: 'link', onClick: () => setStage({ type: 'direct' }) }, 'Skip counting and enter the result directly')),
+    footer(
+      s.i > 0 ? button('Back', () => { const votes = { ...s.votes }; delete votes[vs[s.i - 1].id]; setStage({ type: 'vote', i: s.i - 1, votes }); }) : null,
+      button('No vote', () => record(null))),
+  ];
+}
+
+function direct() {
+  let chosen = null;
+  const confirm = button('Eliminate', () => finishVote(chosen), 'danger');
+  confirm.disabled = true;
+  return [header('Vote result'), h('div', { class: 'content' },
+    h('p', { class: 'prompt' }, 'Who did the village vote out?'),
+    playerPicker({ options: R.living(g), count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } })),
+  footer(button('Back to counting', () => setStage({ type: 'vote', i: 0, votes: {} })), button('Nobody', () => finishVote(null)), confirm)];
+}
+
+function voteResult(s) {
+  const res = R.countVotes(g, s.votes);
+  const rows = Object.entries(res.tally).sort((a, b) => b[1] - a[1]);
+  const verdict = res.out != null
+    ? `${name(res.out)} is voted out${res.tieBroken ? ' (the Mayor broke the tie)' : ''}.`
+    : res.tie ? 'It is a tie. Nobody is eliminated.' : 'Nobody got a vote.';
+  return [header('Vote result'), h('div', { class: 'content' },
+    h('ul', { class: 'tally' }, ...rows.map(([id, n]) => h('li', {}, h('span', {}, name(Number(id))), h('strong', {}, n)))),
+    h('p', { class: 'prompt' }, verdict)),
+  footer(button('Vote again', () => setStage({ type: 'vote', i: 0, votes: {} })), button('Continue', () => finishVote(res.out), 'primary'))];
+}
+
+function finishVote(out) {
+  R.eliminate(g, out);
+  g.news.forEach((n) => narrator.say(newsText(n, g, g.settings.revealRoles)));
+  setStage({ type: 'news', title: `Day ${g.day}: the vote`, next: 'night' });
+}
+
+// ---------- game over ----------
+
+function over() {
+  const w = g.winner;
+  const wt = WIN_TEXT[w.winner];
+  clearGame();
+  const prefs = loadPrefs();
+  return [
+    header('Game over', { menu: false }),
+    h('div', { class: 'content' },
+      h('div', { class: 'winner' }, h('div', { class: 'winner-icon' }, wt.icon), h('h2', {}, wt.title)),
+      h('ul', { class: 'final-list' }, ...g.players.map((p) => {
+        const role = ROLES[p.role];
+        const orig = p.origRole ? ROLES[p.origRole] : null;
+        return h('li', { class: `${p.alive ? '' : 'dead'} ${w.ids.includes(p.id) ? 'won' : ''} ${teamClass(role.team)}` },
+          h('span', { class: 'role-row-icon' }, role.icon),
+          h('span', { class: 'role-row-text' },
+            h('span', {}, p.name, w.ids.includes(p.id) ? ' 🏆' : ''),
+            h('small', {}, orig ? `${orig.name}, turned ${role.name}` : role.name, ' · ', p.alive ? 'alive' : 'dead',
+              g.lovers.includes(p.id) ? ' · 💞 Lover' : '')));
+      }))),
+    footer(
+      button('Home', () => nav.reset('home')),
+      button('Play again', () => { updatePrefs({ names: prefs.names }); nav.reset('home'); nav.go('players'); nav.go('roles'); }, 'primary')),
+  ];
+}
+
+export { TEAM_NAMES };
