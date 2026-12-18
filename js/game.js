@@ -565,10 +565,12 @@ function day() {
       h('ul', { class: 'status-list' }, ...alive.map((p) => h('li', {},
         h('span', { class: 'name' }, p.name),
         statusBadges(p).length ? h('small', {}, statusBadges(p).join(' · ')) : null)))),
-    footer(button('Start the vote', () => { narrator.say(SAY.vote); setStage({ type: 'vote', i: 0, votes: {} }); }, 'primary')),
+    footer(button('Start the secret vote', () => { narrator.say(SAY.vote); setStage({ type: 'vote', i: 0, votes: {}, open: false }); }, 'primary')),
   ];
 }
 
+// Secret ballot: the phone goes round, each voter picks alone, then the phone hides it.
+// Only the totals and the outcome are shown, never who voted for whom.
 function vote(s) {
   const vs = R.voters(g);
   if (s.i >= vs.length) {
@@ -576,19 +578,33 @@ function vote(s) {
     return [];
   }
   const voter = vs[s.i];
-  const record = (target) => setStage({ type: 'vote', i: s.i + 1, votes: { ...s.votes, [voter.id]: target } });
-  const options = R.living(g).filter((p) => p.id !== voter.id);
-  const isMayor = g.mayorId === voter.id;
+  const progress = h('p', { class: 'progress' }, `Voter ${s.i + 1} of ${vs.length}`);
 
+  if (!s.open) {
+    return [
+      header('Secret vote'),
+      h('div', { class: 'center-stage' },
+        progress,
+        h('p', { class: 'big-label' }, 'Pass the phone to'),
+        h('p', { class: 'big-name' }, voter.name),
+        h('p', { class: 'hint' }, 'Vote alone. Nobody else should look at the screen.'),
+        s.i === 0 ? h('button', { class: 'link', onClick: () => setStage({ type: 'direct' }) }, 'Decided out loud instead? Enter the result') : null),
+      footer(button(`I am ${voter.name}`, () => setStage({ ...s, open: true }), 'primary')),
+    ];
+  }
+
+  let chosen = null;
+  const record = (target) => setStage({ type: 'vote', i: s.i + 1, votes: { ...s.votes, [voter.id]: target }, open: false });
+  const ok = button('Cast my vote', () => record(chosen), 'primary');
+  ok.disabled = true;
+  const options = R.living(g).filter((p) => p.id !== voter.id);
   return [
-    header('Vote', { sub: `Voter ${s.i + 1} of ${vs.length}` }),
+    header(voter.name, { menu: false, sub: 'Secret vote' }),
     h('div', { class: 'content' },
-      h('p', { class: 'prompt' }, h('strong', {}, voter.name), isMayor ? ' (Mayor, counts twice)' : '', ' votes for:'),
-      h('div', { class: 'picker' }, ...options.map((p) => h('button', { class: 'pick', onClick: () => record(p.id) }, p.name))),
-      h('button', { class: 'link', onClick: () => setStage({ type: 'direct' }) }, 'Skip counting and enter the result directly')),
-    footer(
-      s.i > 0 ? button('Back', () => { const votes = { ...s.votes }; delete votes[vs[s.i - 1].id]; setStage({ type: 'vote', i: s.i - 1, votes }); }) : null,
-      button('No vote', () => record(null))),
+      h('p', { class: 'prompt' }, 'Who do you vote to eliminate?'),
+      g.mayorId === voter.id ? h('p', { class: 'hint' }, 'You are the Mayor: your vote counts twice.') : null,
+      playerPicker({ options, count: 1, onChange: (c) => { chosen = c[0] ?? null; ok.disabled = chosen == null; } })),
+    footer(button('No vote', () => record(null)), ok),
   ];
 }
 
@@ -599,7 +615,7 @@ function direct() {
   return [header('Vote result'), h('div', { class: 'content' },
     h('p', { class: 'prompt' }, 'Who did the village vote out?'),
     playerPicker({ options: R.living(g), count: 1, onChange: (c) => { chosen = c[0] ?? null; confirm.disabled = chosen == null; } })),
-  footer(button('Back to counting', () => setStage({ type: 'vote', i: 0, votes: {} })), button('Nobody', () => finishVote(null)), confirm)];
+  footer(button('Back to secret vote', () => setStage({ type: 'vote', i: 0, votes: {}, open: false })), button('Nobody', () => finishVote(null)), confirm)];
 }
 
 function voteResult(s) {
@@ -608,10 +624,12 @@ function voteResult(s) {
   const verdict = res.out != null
     ? `${name(res.out)} is voted out${res.tieBroken ? ' (the Mayor broke the tie)' : ''}.`
     : res.tie ? 'It is a tie. Nobody is eliminated.' : 'Nobody got a vote.';
+  const cast = Object.values(s.votes).filter((x) => x != null).length;
   return [header('Vote result'), h('div', { class: 'content' },
+    h('p', { class: 'hint' }, `${cast} of ${Object.keys(s.votes).length} voted. Votes are secret: only the totals are shown.`),
     h('ul', { class: 'tally' }, ...rows.map(([id, n]) => h('li', {}, h('span', {}, name(Number(id))), h('strong', {}, n)))),
     h('p', { class: 'prompt' }, verdict)),
-  footer(button('Vote again', () => setStage({ type: 'vote', i: 0, votes: {} })), button('Continue', () => finishVote(res.out), 'primary'))];
+  footer(button('Vote again', () => setStage({ type: 'vote', i: 0, votes: {}, open: false })), button('Continue', () => finishVote(res.out), 'primary'))];
 }
 
 function finishVote(out) {
