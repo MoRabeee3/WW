@@ -2,7 +2,7 @@
 
 ## Status
 
-Steps 1 to 14 are done. Step 15 (putting it online) needs a hosting decision; see "Deployment".
+All 15 steps are done. The game is live at https://morabeee3.github.io/ww/ (GitHub Pages, served from the `claude/serene-ramanujan-m6f4q1` branch).
 
 - 40 rule tests pass (`npm test`), including 600 random 18-player games that must all end with a winner.
 - Browser games at iPhone size were played from setup to game over with every role, with no errors.

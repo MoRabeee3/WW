@@ -14,7 +14,7 @@ There are 31 roles, plus an optional elected Mayor. The full list and rules are 
 
 ## Install on iPhone
 
-1. Open the game's web address in Safari.
+1. Open https://morabeee3.github.io/ww/ in Safari.
 2. Tap Share, then Add to Home Screen.
 3. Open it once while online. After that it works without internet.
 
